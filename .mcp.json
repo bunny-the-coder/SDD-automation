@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "featureflow": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["featureflow-mcp/dist/src/index.js"],
+      "env": {
+        "AI_PROVIDER": "${AI_PROVIDER:-none}",
+        "OLLAMA_BASE_URL": "${OLLAMA_BASE_URL:-http://localhost:11434}",
+        "OLLAMA_MODEL": "${OLLAMA_MODEL:-}"
+      }
+    }
+  }
+}

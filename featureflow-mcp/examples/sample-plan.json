@@ -1,0 +1,96 @@
+{
+  "project": {
+    "name": "Task Management API",
+    "problem_statement": "Build a simple task management API. Users can create tasks, list their tasks, update task status and delete their own tasks. Include input validation, tests and appropriate access control.",
+    "summary": "A small Node.js HTTP JSON API with an in-memory store, per-user ownership and validation.",
+    "goals": ["CRUD for a user's own tasks", "Strict input validation", "Ownership-based access control", "Automated tests"],
+    "non_goals": ["Persistent database", "User registration/password auth", "UI"],
+    "architecture": "Node.js (node:http, no framework) + in-memory repository; caller identity from an X-User-Id header for the MVP.",
+    "key_decisions": ["Zero runtime dependencies to keep the demo fast", "node:test as the test runner"]
+  },
+  "features": [
+    {
+      "id": "F01",
+      "title": "Create and list own tasks",
+      "description": "Users can create a task and list only their own tasks.",
+      "user_value": "A user can capture work items and see their personal list.",
+      "scope": { "included": ["POST /tasks", "GET /tasks", "validation of title/status", "ownership by X-User-Id"], "excluded": ["update/delete (F02)", "authentication beyond the header"] },
+      "acceptance_criteria": [
+        "POST /tasks with a valid title returns 201 and the task with id, title, status=todo, owner",
+        "POST /tasks with a missing/empty/over-200-char title returns 400 with an error message",
+        "Requests without X-User-Id return 401",
+        "GET /tasks returns only the caller's tasks"
+      ],
+      "contracts": ["Task = { id: string, title: string, status: 'todo'|'in_progress'|'done', owner: string, createdAt: ISO string }"],
+      "assumptions": ["X-User-Id is trusted for the MVP (no real authentication)"],
+      "security_considerations": ["Validate and bound all input", "Never return other users' tasks", "Limit request body size"],
+      "test_strategy": "Unit tests for validation and repository; HTTP integration tests with node:test against an ephemeral server.",
+      "test_commands": ["npm test"],
+      "tasks": [
+        {
+          "id": "F01-T01",
+          "title": "Task validation module",
+          "description": "Pure function validating create-task input (title rules, allowed status).",
+          "depends_on": [],
+          "acceptance_criteria": ["Rejects missing, empty or >200-char titles", "Rejects unknown status values"],
+          "file_scope": ["src/validation.js", "test/validation.test.js"],
+          "test_instructions": "node --test test/validation.test.js"
+        },
+        {
+          "id": "F01-T02",
+          "title": "In-memory task repository",
+          "description": "Repository with create(owner, input) and listByOwner(owner).",
+          "depends_on": [],
+          "acceptance_criteria": ["create assigns id/createdAt/status=todo", "listByOwner returns only that owner's tasks"],
+          "file_scope": ["src/repository.js", "test/repository.test.js"],
+          "test_instructions": "node --test test/repository.test.js"
+        },
+        {
+          "id": "F01-T03",
+          "title": "HTTP API for create and list",
+          "description": "node:http server wiring POST /tasks and GET /tasks to validation and repository, with 401 for missing X-User-Id.",
+          "depends_on": ["F01-T01", "F01-T02"],
+          "acceptance_criteria": ["All F01 feature acceptance criteria pass via HTTP integration tests"],
+          "file_scope": ["src/app.js", "src/server.js", "test/api.test.js"],
+          "test_instructions": "node --test test/api.test.js"
+        }
+      ]
+    },
+    {
+      "id": "F02",
+      "title": "Update status and delete own tasks",
+      "description": "Owners can change task status and delete their tasks; others cannot.",
+      "user_value": "Users can progress and clean up their work.",
+      "scope": { "included": ["PATCH /tasks/:id", "DELETE /tasks/:id"], "excluded": ["sharing tasks"] },
+      "acceptance_criteria": [
+        "PATCH /tasks/:id with a valid status returns 200 for the owner",
+        "PATCH/DELETE on another user's task returns 404",
+        "DELETE /tasks/:id returns 204 for the owner"
+      ],
+      "contracts": ["PATCH body: { status }"],
+      "security_considerations": ["Object-level authorisation on every id-based route"],
+      "test_strategy": "HTTP integration tests for owner and non-owner paths.",
+      "test_commands": ["npm test"],
+      "depends_on_features": ["F01"],
+      "tasks": [
+        {
+          "id": "F02-T01",
+          "title": "Repository update and delete",
+          "description": "Add updateStatus and delete, enforcing ownership.",
+          "depends_on": [],
+          "acceptance_criteria": ["Non-owners cannot update or delete"],
+          "test_instructions": "node --test test/repository.test.js"
+        },
+        {
+          "id": "F02-T02",
+          "title": "PATCH and DELETE routes",
+          "description": "Wire routes with validation and 404 for non-owned ids.",
+          "depends_on": ["F02-T01"],
+          "acceptance_criteria": ["All F02 acceptance criteria pass via HTTP tests"],
+          "test_instructions": "node --test test/api.test.js"
+        }
+      ]
+    }
+  ],
+  "risks": ["X-User-Id header is not real authentication; acceptable only for the demo"]
+}
