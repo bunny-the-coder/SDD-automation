@@ -44,13 +44,15 @@ function semgrepSeverity(s: string): Severity {
   return "low";
 }
 
-export async function runSemgrep(config: FeatureflowConfig, workspace: string): Promise<{ run: SecurityToolRun; findings: RawFinding[] }> {
+export async function runSemgrep(config: FeatureflowConfig, workspace: string, targets: string[]): Promise<{ run: SecurityToolRun; findings: RawFinding[] }> {
   if (!config.security.run_semgrep) return { run: { tool: "semgrep", ran: false, summary: "semgrep disabled in .featureflow/config.json" }, findings: [] };
+  targets = targets.filter((t) => existsSync(path.join(workspace, t)) && !t.includes("node_modules/"));
+  if (!targets.length) return { run: { tool: "semgrep", ran: false, summary: "no changed files to scan" }, findings: [] };
   const which = await runCommand(["semgrep", "--version"], { cwd: workspace, timeoutMs: 30_000 });
   if (which.exit_code !== 0) return { run: { tool: "semgrep", ran: false, summary: `semgrep not available: ${which.spawn_error ?? excerpt(which.stderr, 200)}` }, findings: [] };
   const argv = ["semgrep", "scan", "--json", "--metrics=off", "--disable-version-check", "--quiet", "--exclude", "node_modules", "--exclude", "dist"];
   for (const c of config.security.semgrep_configs) argv.push("--config", c);
-  argv.push(".");
+  argv.push("--", ...targets);
   const r = await runCommand(argv, { cwd: workspace, timeoutMs: config.security.semgrep_timeout_ms });
   const cmd = argv.join(" ");
   let parsed: { results?: any[]; errors?: any[] } | undefined;
@@ -89,9 +91,20 @@ export async function runSemgrep(config: FeatureflowConfig, workspace: string): 
       command: cmd,
       exit_code: r.exit_code,
       findings_count: findings.length,
-      summary: `semgrep ran with configs ${config.security.semgrep_configs.join(", ")}: ${findings.length} findings${errs ? `, ${errs} scan errors` : ""}`,
+      summary: `semgrep ran on ${targets.length} changed files with configs ${config.security.semgrep_configs.join(", ")}: ${findings.length} findings${errs ? `, ${errs} scan errors` : ""}`,
     },
     findings,
+  };
+}
+
+/** Run npm audit in every directory (of the changed files) that has a package-lock.json. */
+export async function runNpmAuditForChanges(workspace: string, changedFiles: string[]): Promise<{ run: SecurityToolRun; findings: RawFinding[] }> {
+  const dirs = [...new Set(changedFiles.map((f) => path.dirname(f)))].filter((d) => !d.includes("node_modules") && existsSync(path.join(workspace, d, "package-lock.json")));
+  if (!dirs.length) return { run: { tool: "npm-audit", ran: false, summary: "no package-lock.json next to changed files; npm audit not run (nothing to audit or no lockfile)" }, findings: [] };
+  const runs = await Promise.all(dirs.map((d) => runNpmAudit(path.join(workspace, d))));
+  return {
+    run: { tool: "npm-audit", ran: runs.every((r) => r.run.ran), command: `npm audit --json (in ${dirs.join(", ")})`, findings_count: runs.reduce((n, r) => n + r.findings.length, 0), summary: runs.map((r, i) => `${dirs[i]}: ${r.run.summary}`).join("; ") },
+    findings: runs.flatMap((r, i) => r.findings.map((f) => ({ ...f, location: `${dirs[i]}: ${f.location}`, fingerprint: `${dirs[i]}:${f.fingerprint}` }))),
   };
 }
 

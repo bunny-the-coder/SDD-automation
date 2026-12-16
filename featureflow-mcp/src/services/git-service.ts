@@ -42,9 +42,16 @@ export class GitService {
     return r.stdout.trim();
   }
 
+  /**
+   * Root of the *main* working tree, even when `dir` is inside a linked worktree
+   * (agents run inside .featureflow/worktrees/*, but state lives in the main checkout).
+   */
   static async toplevel(dir: string): Promise<string | undefined> {
-    const r = await runCommand(["git", "rev-parse", "--show-toplevel"], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
-    return r.exit_code === 0 ? realpathSync(r.stdout.trim()) : undefined;
+    const r = await runCommand(["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+    if (r.exit_code !== 0) return undefined;
+    const [common, top] = r.stdout.trim().split("\n");
+    if (path.basename(common) === ".git") return realpathSync(path.dirname(common));
+    return realpathSync(top);
   }
 
   /** Ensure a path is inside the managed worktrees directory. */

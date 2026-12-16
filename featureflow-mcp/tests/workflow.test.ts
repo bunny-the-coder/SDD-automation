@@ -60,6 +60,12 @@ describe("FeatureFlow end-to-end workflow (disposable repo)", () => {
     expect(git(repo, "status", "--porcelain")).not.toContain("worktrees");
   });
 
+  it("resolves the main repository root when opened from inside a feature worktree", async () => {
+    const inside = await Workflow.open(wt);
+    expect(inside.root).toBe(repo);
+    expect(inside.store.readState()?.active_feature_id).toBe("F01");
+  });
+
   it("claims atomically, rejects duplicate claims and claims while paused", async () => {
     const [a, b] = await Promise.allSettled([wf.claimTask("F01-T01", "agent-1"), wf.claimTask("F01-T01", "agent-9")]);
     expect([a.status, b.status].sort()).toEqual(["fulfilled", "rejected"]);

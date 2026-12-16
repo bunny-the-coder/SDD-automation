@@ -10,7 +10,7 @@ import { evaluateMergeGates, evaluatePreApprovalGates, latestApproval, latestQua
 import { renderFeatureReport, renderFeedbackMd, renderPlanMd, planMarker } from "./render/markdown.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, loadAiConfig } from "./config.js";
 import { runQualityProfile } from "./services/quality-service.js";
-import { OWASP_CHECKLIST, runNpmAudit, runSemgrep, runSecretPatterns, type RawFinding } from "./services/security-service.js";
+import { OWASP_CHECKLIST, runNpmAuditForChanges, runSemgrep, runSecretPatterns, type RawFinding } from "./services/security-service.js";
 import { AiProvider } from "./services/ai-provider.js";
 import {
   ACTIVE_TASK_STATUSES,
@@ -928,7 +928,7 @@ export class Workflow {
     });
     const cfg = loadConfig(this.root);
     const changed = (await this.git.diffStat(fs.base_branch, head)).files.map((f) => f.path);
-    const [semgrep, audit] = await Promise.all([runSemgrep(cfg, fs.worktree_path), cfg.security.run_npm_audit ? runNpmAudit(fs.worktree_path) : Promise.resolve({ run: { tool: "npm-audit", ran: false, summary: "disabled in config" }, findings: [] as RawFinding[] })]);
+    const [semgrep, audit] = await Promise.all([runSemgrep(cfg, fs.worktree_path, changed), cfg.security.run_npm_audit ? runNpmAuditForChanges(fs.worktree_path, changed) : Promise.resolve({ run: { tool: "npm-audit", ran: false, summary: "disabled in config" }, findings: [] as RawFinding[] })]);
     const secrets = runSecretPatterns(fs.worktree_path, changed);
     const raw = [...semgrep.findings, ...audit.findings, ...secrets.findings];
     const out = await this.store.mutate((ctx) => {
