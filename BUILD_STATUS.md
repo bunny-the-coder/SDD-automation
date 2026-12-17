@@ -41,7 +41,7 @@ _Last updated: 2026-12-16_
 | Command | Result |
 |---|---|
 | `npm run build` (tsc 5.9.3, strict) | exit 0, no errors |
-| `npx vitest run` | **4 files, 25 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
+| `npx vitest run` | **4 files, 26 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
 | `node dist/scripts/ff-call.js --list` | 35 tools listed over real MCP stdio |
 | `claude -p ... --mcp-config .mcp.json --allowedTools mcp__featureflow__sdd_health` | Claude Code called `sdd_health` and returned the server JSON (`initialised: false`) |
 | `ai_get_provider_status` / `ai_classify_feedback` (AI_PROVIDER=ollama, llama3-groq-tool-use:8b) | reachable; classified "should also let me filter by status" as `change_request` in 4.9 s; a missing model returned `ok:false, HTTP 404` and changed no state |
@@ -83,7 +83,13 @@ The end-to-end test (`tests/workflow.test.ts`) uses a disposable repository and 
 - **Status:** worktrees and branches are kept after merge on purpose, so remove them manually. A single
   repository root per server process.
 
+## End-to-end trial (2026-12-16)
+A full feature was run through the server over real MCP stdio with three parallel subagents. The trial
+covered TDD evidence, a feedback change request, stale-gate refusal, SHA-bound approval and a verified
+merge into develop. It surfaced and fixed three problems:
+- the server now resolves the main repository root when it is called from a worktree;
+- security scans are limited to the feature diff;
+- `ff-call` accepts arguments from `@file` or stdin.
+
 ## Next steps
-- Run the live F01 demo with you through Claude Code (plan → briefing → parallel agents → gates → demo
-  → feedback → approval → merge).
 - Possible later work: MCP prompts for each phase, Gitleaks/Trivy adapters, `ai_analyse_problem`.

@@ -1,117 +1,330 @@
 # FeatureFlow MCP
 
-A reusable MCP server (TypeScript, official MCP SDK, stdio) that turns a problem statement into a
-dependency-aware development plan, coordinates Claude Code agents through test-first implementation,
-validates quality and security, and gates feature merges behind explicit, SHA-bound human approval.
+FeatureFlow is an MCP server that runs a **Spec-Driven Development** workflow for Claude Code.
+Claude turns a problem statement into a plan of features and tasks. FeatureFlow then enforces the
+process on the server, so Claude cannot skip steps:
 
-FeatureFlow does **not** spawn agents. Claude Code spawns subagents, and FeatureFlow coordinates them
-(claims, attempts, evidence, readiness) and enforces every gate on the server.
+- The plan is validated: dependencies, cycles and acceptance criteria are checked.
+- A task can be claimed only when its own dependencies are done, and each task has an attempt limit.
+- Completing a task requires real test evidence and a real commit.
+- Quality and security gates are tied to the exact commit SHA they ran against.
+- A feature merges into `develop` only after the user explicitly approves that exact SHA.
 
-## Install and build
+Claude Code does the reasoning and coding and spawns subagents. FeatureFlow holds the state and
+enforces the rules. It never spawns agents, runs arbitrary shell commands, or pushes to a remote.
+
+---
+
+## 1. Requirements
+
+| | Version | Notes |
+|---|---|---|
+| Node.js | ≥ 20 | |
+| Git | ≥ 2.38 | needs `git merge-tree --write-tree` |
+| Claude Code | recent | the MCP client |
+| semgrep | optional | used by the security review if installed; registry rules need network access |
+| Ollama | optional | local AI suggestions; see [Optional: local AI](#9-optional-local-ai-ollama) |
+
+## 2. Install and build
 
 ```bash
 cd featureflow-mcp
 npm install
-npm run build        # → dist/src/index.js
-npm test             # vitest: unit + end-to-end workflow on disposable git repos + MCP stdio test
+npm run build      # compiles to dist/; dist/ is not committed, so build after every checkout
+npm test           # optional: unit, end-to-end workflow and MCP stdio tests
 ```
 
-Requires Node ≥ 20 and Git ≥ 2.38 (uses `git merge-tree --write-tree`). Optional: `semgrep`, `ollama`.
+## 3. Connect it to Claude Code
 
-## Connect to Claude Code
-
-The repository root already has `.mcp.json`:
+The repository root contains `.mcp.json`, which registers the server for Claude Code:
 
 ```json
-{ "mcpServers": { "featureflow": { "type": "stdio", "command": "node", "args": ["featureflow-mcp/dist/src/index.js"] } } }
+{
+  "mcpServers": {
+    "featureflow": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["featureflow-mcp/dist/src/index.js"]
+    }
+  }
+}
 ```
 
-Start `claude` in the repository root and approve the `featureflow` project server when prompted
-(or check it with `claude mcp list`). The server is confined to the Git repository containing
-`FEATUREFLOW_PROJECT_ROOT`, which defaults to the working directory.
+1. Start Claude Code **from the repository root**: `claude`
+2. Approve the **featureflow** project server when prompted. Until you approve it, `claude mcp list`
+   shows `⏸ Pending approval`.
+3. Check the connection: `claude mcp list` should show `featureflow … ✔ Connected`. You can also ask
+   Claude to "call sdd_health".
 
-Without Claude Code you can call tools over real MCP stdio:
+**Using it in another repository:** copy `.mcp.json` into that repository with an absolute path to
+`dist/src/index.js`, or register the server once for your user:
 
 ```bash
-node featureflow-mcp/dist/scripts/ff-call.js --list
-node featureflow-mcp/dist/scripts/ff-call.js sdd_health '{}'
+claude mcp add featureflow --scope user -- node /abs/path/featureflow-mcp/dist/src/index.js
 ```
 
-### Optional local AI (Ollama)
+The server manages the Git repository that contains its working directory. Set
+`FEATUREFLOW_PROJECT_ROOT` to point it somewhere else. It also works when started from inside a
+worktree: it always uses the main checkout's `.featureflow/` folder.
 
-```bash
-export AI_PROVIDER=ollama OLLAMA_MODEL=llama3-groq-tool-use:8b   # any installed model
-# OLLAMA_BASE_URL defaults to http://localhost:11434, OLLAMA_TIMEOUT_MS to 60000
+> Running `npm start` in a terminal does not open anything. This is a stdio server: it prints one
+> "ready" line and waits for an MCP client. Press Ctrl+C to stop it.
+
+## 4. How to use it (the workflow)
+
+You talk to Claude normally, and Claude calls the tools. For example:
+
+> Use FeatureFlow. Problem: *<your problem statement>*. Create a plan with features and tasks, show it
+> to me, and after I approve it, brief me on the first feature.
+
+The table shows what happens, and which tool runs, at each step.
+
+| # | Step | Tool(s) | Who decides |
+|---|---|---|---|
+| 1 | Initialise state in `.featureflow/`, create `develop` if missing | `sdd_init_project` (`create_base_branch_from: "main"` the first time) | — |
+| 2 | Claude writes the plan: features, tasks, `depends_on`, acceptance criteria, tests, security | `sdd_save_plan`, `sdd_validate_plan` | Claude |
+| 3 | You review `.featureflow/plan.md` and approve it | `sdd_approve_plan` | **You** |
+| 4 | Claude briefs you on the next feature: scope, tasks, dependencies, tests, risks | `sdd_get_feature_briefing` | **You** can correct it |
+| 5 | Feature branch and worktree are created from `develop` | `git_create_feature_workspace` | — |
+| 6 | Ready tasks are handed out, one subagent each (in parallel where possible) | `sdd_get_ready_tasks`, `git_create_task_workspace` | Claude |
+| 7 | Each agent: claim, write tests first, then implement, test, commit and report | `sdd_claim_task`, `sdd_report_progress`, `sdd_record_task_result` | agents |
+| 8 | Task branches are merged into the feature branch | `git_integrate_task` | — |
+| 9 | Quality gates (allowlisted commands) and security review | `quality_run_feature_gates`, `security_run_feature_review`, `security_record_finding`, `security_complete_review` | Claude |
+| 10 | Demo, then your feedback. A change request adds tasks and goes back to step 6 | `sdd_record_user_feedback`, `sdd_update_feature_plan` | **You** |
+| 11 | You accept the feature | `sdd_record_feature_acceptance` | **You** |
+| 12 | Approval is requested for the exact feature SHA, and you approve it | `sdd_request_feature_approval`, `sdd_record_feature_approval` | **You** |
+| 13 | Every condition is re-checked on the server, then the feature merges into `develop` | `git_merge_approved_feature` | — |
+| 14 | Next feature (back to step 4) | | |
+
+Steps 4 and 10–12 always need you. Silence is never treated as approval. If the code changes after you
+approve, the approval is invalidated and you are asked again.
+
+**Useful things to ask Claude at any time:**
+
+| Ask | Tool |
+|---|---|
+| "What are you working on?" / "status" | `sdd_get_live_activity` (read-only; returns a ready-to-show summary) |
+| "Show the plan / task table" | `.featureflow/plan.md`, `sdd_get_status` |
+| "Which try is this for F01-T02? Why did it fail?" | `sdd_get_task_history` |
+| "Pause" / "Resume" | `sdd_pause_workflow` / `sdd_resume_workflow` |
+| "Stop task F01-T03" | `sdd_stop_task` (cooperative: the agent stops at its next report) |
+| "Retry F01-T03" / "allow one more attempt" | `sdd_retry_task` (raising the limit needs your explicit OK) |
+| "What changed in this feature?" | `git_feature_diff` |
+
+The repository's `CLAUDE.md` gives Claude these rules and a prompt template for subagents.
+
+## 5. Configure the quality gates (important)
+
+`sdd_init_project` writes `.featureflow/config.json`. Quality gates run **only** the commands listed
+there, as argument arrays with no shell, each with a timeout. The first word of each command must be
+in the allowlist: `npm`, `npx`, `node`, `pnpm`, `yarn`, `tsc`, `vitest`, `jest`, `pytest`, `python3`,
+`go`, `cargo`, `make`.
+
+The default profile runs `npm install`, `npm test`, then `typecheck`, `lint` and `build` if those
+scripts exist, all at the repository root. If your project lives in a subfolder or uses other tools,
+edit the profile:
+
+```json
+{
+  "schema_version": 1,
+  "default_max_attempts": 3,
+  "quality_profiles": {
+    "default": [
+      { "name": "install", "argv": ["npm", "ci"], "cwd": "web", "timeout_ms": 300000 },
+      { "name": "tests",   "argv": ["npm", "test"], "cwd": "web", "is_test": true },
+      { "name": "build",   "argv": ["npm", "run", "build"], "cwd": "web", "required": true }
+    ]
+  },
+  "security": {
+    "run_semgrep": true,
+    "semgrep_configs": ["p/owasp-top-ten", "p/javascript", "p/secrets"],
+    "semgrep_timeout_ms": 300000,
+    "run_npm_audit": true
+  }
+}
 ```
 
-`ai_get_provider_status` reports reachability and the model. `ai_classify_feedback` returns a
-schema-validated suggestion and never changes workflow state. With `AI_PROVIDER` unset, everything else
-works the same.
+Each command in a profile accepts these fields:
 
-## State and artefacts (`.featureflow/` in the managed repository)
+| Field | Meaning |
+|---|---|
+| `cwd` | Folder to run in, relative to the feature worktree |
+| `is_test` | At least one command marked as a test must run, or the gate fails |
+| `required` | If true, a failure fails the gate |
+| `when_file_exists` | Skip the command if this file is missing |
+| `timeout_ms` | Per-command timeout |
+
+To run a non-default profile, ask Claude to run the gates with `profile: "<name>"`.
+
+## 6. What the server enforces
+
+- **Plan:** the schema is checked, along with duplicate IDs, unknown, self and cross-feature
+  dependencies, cycles, missing acceptance criteria and feature order. Invalid plans are not saved, and
+  the original problem statement cannot be overwritten.
+- **Scheduling:** one active feature at a time, merged in plan order. A feature starts only after plan
+  approval and a briefing. A task is ready the moment *its own* dependencies are complete. Claims are
+  atomic, so a duplicate claim is rejected. Nothing is claimed while the workflow is paused, or while
+  `plan.md`, `plan.json` and `state.json` disagree.
+- **Attempts:** every task keeps its full attempt history (default limit 3). At the limit the task
+  becomes `BLOCKED`, and the limit can only be raised with `user_authorised: true`.
+- **Evidence:** a task can be marked COMPLETED only with:
+  - `tests_added`;
+  - `changed_files`;
+  - a final `green` test command with exit code 0;
+  - a commit that exists on the task's branch.
+- **Git:** argument arrays only, with timeouts. Branches are prefixed `feature/` and `task/`, worktrees
+  live under `.featureflow/worktrees/`, and paths outside the repository are refused. Task branches
+  merge only into their feature branch. Conflicts abort and are reported. Nothing is ever pushed or
+  deleted.
+- **Quality:** only allowlisted commands, run on a clean worktree, with results tied to the HEAD SHA.
+- **Security:** each run reports exactly which tools ran and which did not. The OWASP checklist must be
+  completed with notes for every item. Open critical or high findings block approval.
+  - Resolving a finding requires verification.
+  - Accepting a risk requires a rationale and the name of the person accepting it.
+- **Approval and merge:** approval requires every gate to pass at the current HEAD and your explicit
+  acceptance. Approval is tied to the exact feature SHA and the current `develop` SHA. The merge
+  re-checks everything, creates a merge commit, and verifies its parents.
+
+## 7. Files it creates (`.featureflow/` in your repository)
 
 | File | Purpose |
 |---|---|
-| `plan.json` | Structured plan, the source of truth for scheduling |
-| `plan.md` | Human-readable plan (features, task tables, status, feedback, merge), regenerated on every change |
+| `plan.json` | Structured plan; the source of truth |
+| `plan.md` | Readable plan: features, task tables with status, agent and attempt, feedback, merges. Regenerated after every change |
 | `feedback.md` / `feedback.json` | Append-only feedback and decision log |
 | `state.json` | Execution state: tasks, attempts, evidence, gates, approvals, merges. Written atomically under a lock |
-| `events.jsonl` | Append-only audit events with sequence numbers |
+| `events.jsonl` | Append-only audit trail with sequence numbers |
 | `reports/Fxx-report.md` | Per-feature report: tasks, attempts, tests, security, acceptance, approval, merge |
-| `config.json` | Allowlisted quality command profiles, attempt limit and security tool settings |
-| `worktrees/` | Feature and task worktrees (excluded locally via `.git/info/exclude`) |
+| `config.json` | Quality profiles, attempt limit, security tool settings |
+| `worktrees/` | Feature and task worktrees, excluded locally through `.git/info/exclude` |
 
-## Tools
+Feature and task branches and worktrees are kept after a merge. Remove them yourself when you no longer
+need them:
+
+```bash
+git worktree remove .featureflow/worktrees/<name>
+git branch -d <branch>
+```
+
+## 8. Calling tools without Claude Code (`ff-call`)
+
+`ff-call` is a small MCP client that starts the server over stdio and calls one tool. It is useful for
+scripting, debugging, or subagents that cannot load MCP tools:
+
+```bash
+node featureflow-mcp/dist/scripts/ff-call.js --list                       # list tools
+node featureflow-mcp/dist/scripts/ff-call.js sdd_health                   # no arguments
+node featureflow-mcp/dist/scripts/ff-call.js sdd_get_ready_tasks '{"feature_id":"F01"}'
+node featureflow-mcp/dist/scripts/ff-call.js sdd_save_plan @plan-args.json   # arguments from a file
+echo '{"since_seq":0}' | node featureflow-mcp/dist/scripts/ff-call.js sdd_get_live_activity -   # from stdin
+```
+
+Pass large JSON arguments with `@file` or stdin; some sandboxed shells kill processes that are given
+very long command lines. A minimal `sdd_save_plan` argument file looks like this:
+
+```json
+{
+  "change_summary": "initial plan",
+  "plan": {
+    "project": { "name": "My App", "problem_statement": "…" },
+    "features": [
+      {
+        "id": "F01", "title": "…", "description": "…",
+        "acceptance_criteria": ["…"],
+        "security_considerations": ["…"],
+        "test_strategy": "…",
+        "tasks": [
+          { "id": "F01-T01", "title": "…", "description": "…", "depends_on": [],
+            "acceptance_criteria": ["…"], "file_scope": ["src/…"], "test_instructions": "…" },
+          { "id": "F01-T02", "title": "…", "description": "…", "depends_on": ["F01-T01"],
+            "acceptance_criteria": ["…"], "test_instructions": "…" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Feature IDs look like `F01`, and task IDs like `F01-T01`. A task may depend only on tasks in the same
+feature; express dependencies between features with `depends_on_features`.
+
+## 9. Optional: local AI (Ollama)
+
+```bash
+export AI_PROVIDER=ollama
+export OLLAMA_MODEL=<an installed model, e.g. llama3-groq-tool-use:8b>
+# optional: OLLAMA_BASE_URL (default http://localhost:11434), OLLAMA_TIMEOUT_MS (default 60000)
+claude
+```
+
+- `ai_get_provider_status` reports whether the endpoint is reachable and whether the model is installed.
+- `ai_classify_feedback` suggests a classification for your feedback: `change_request`, `bug`,
+  `clarification`, `accepted` or `deferred`.
+
+The model's output is validated against a schema and is only a suggestion. It never changes state,
+approves anything or affects a merge. With `AI_PROVIDER` unset, everything else works unchanged.
+
+## 10. Tool reference
+
+\* = read-only
 
 | Group | Tools |
 |---|---|
-| Project/plan | `sdd_health`, `sdd_init_project`, `sdd_save_plan`, `sdd_validate_plan`, `sdd_approve_plan`, `sdd_get_status`*, `sdd_get_live_activity`* |
+| Project and plan | `sdd_health`*, `sdd_init_project`, `sdd_save_plan`, `sdd_validate_plan`* (`regenerate_markdown` option), `sdd_approve_plan`, `sdd_get_status`*, `sdd_get_live_activity`* |
 | Feature | `sdd_get_feature_briefing`, `git_create_feature_workspace`, `git_feature_diff`* |
 | Tasks | `sdd_get_ready_tasks`*, `sdd_claim_task`, `sdd_report_progress`, `sdd_record_task_result`, `sdd_retry_task`, `sdd_stop_task`, `sdd_get_task_history`*, `git_create_task_workspace`, `git_integrate_task` |
 | Control | `sdd_pause_workflow`, `sdd_resume_workflow` |
-| Quality/security | `quality_run_feature_gates`, `security_run_feature_review`, `security_record_finding`, `security_update_finding`, `security_complete_review` |
+| Quality and security | `quality_run_feature_gates`, `security_run_feature_review`, `security_record_finding`, `security_update_finding`, `security_complete_review` |
 | Human in the loop | `sdd_record_user_feedback`, `sdd_update_feature_plan`, `sdd_get_feedback_history`*, `sdd_record_feature_acceptance`, `sdd_request_feature_approval`, `sdd_record_feature_approval`, `git_merge_approved_feature` |
 | AI (optional) | `ai_get_provider_status`*, `ai_classify_feedback` |
 
-\* read-only. Resources: `featureflow://project/plan`, `featureflow://project/state`.
+Resources: `featureflow://project/plan` (`plan.md`) and `featureflow://project/state` (`state.json`).
 
-## Enforced rules (server-side)
+Errors come back as `{ "error": "<code>", "message": "…", "details": … }`. For example, `not_ready`
+includes the reasons a task is still waiting.
 
-- **Plan:** schema, duplicate IDs, unknown, self and cross-feature dependencies, cycles (Kahn), missing
-  acceptance criteria and feature order are checked. Invalid plans are never saved. The original problem
-  statement cannot be overwritten.
-- **Scheduling:** one active feature at a time, merged in plan order. It starts only after plan approval
-  and a briefing. A task is ready as soon as *its own* dependencies are COMPLETED. Claims are atomic and
-  duplicate claims are rejected. Pausing blocks claims. Scheduling stops if `plan.md`, `plan.json` and
-  `state.json` disagree.
-- **Attempts:** tracked per task (default limit 3). Failures are kept with their evidence and retry
-  reason. When the limit is reached the task becomes BLOCKED, and the limit can only be raised with
-  `user_authorised: true`.
-- **Evidence:** COMPLETED requires `tests_added`, `changed_files`, a final `green` test command with exit
-  code 0, and a commit SHA that exists on the workspace branch.
-- **Git:** argument arrays only (no shell) and timeouts. Branches use the `feature/` and `task/` prefixes,
-  worktrees go under `.featureflow/worktrees`, and paths outside the repository are refused. Task
-  branches merge only into feature branches. Conflicts abort and are reported. Nothing is ever pushed.
-- **Quality:** only allowlisted executables from `config.json`, with no shell and per-command timeouts.
-  Runs against a clean worktree and is bound to the HEAD SHA. At least one test command must run.
-- **Security:** reports exactly which tools ran (semgrep, npm audit, regex secret patterns) and which did
-  not. The OWASP checklist must be completed with notes for every item. Open critical or high findings
-  block approval; accepting a risk needs a rationale and the name of the accepting user.
-- **Approval and merge:** approval requires every gate to pass at the current HEAD plus explicit user
-  acceptance. Approval is bound to the exact feature SHA and to the develop SHA. Any code change, feedback
-  or develop move invalidates it. The merge re-checks everything, creates a merge commit, and verifies
-  its parents before recording it.
+## 11. Troubleshooting
 
-## Demo script
+| Symptom | Fix |
+|---|---|
+| `claude mcp list` shows `Pending approval` | Start `claude` in the repository root and approve **featureflow** |
+| `Failed to connect` / `Cannot find module …/dist/src/index.js` | Run `npm install && npm run build` in `featureflow-mcp/` |
+| `npm start` "hangs" | This is expected for a stdio server; use it through Claude Code or `ff-call` |
+| `not_initialised` | Call `sdd_init_project` first |
+| `base_missing` | Pass `create_base_branch_from: "main"` to `sdd_init_project` |
+| `plan_not_approved` / `not_briefed` | Approve the plan, or fetch the feature briefing, before starting a feature |
+| `plan_out_of_sync` | `plan.md` was edited by hand. Call `sdd_validate_plan` with `regenerate_markdown: true` (`plan.json` wins) |
+| Quality gate: "no test command ran" | Edit `.featureflow/config.json` so at least one command has `is_test: true` and the right `cwd` |
+| `workspace_dirty` | Commit or remove uncommitted changes in the feature worktree; gates run only on committed code |
+| Approval refused: gates are stale | The code changed since the gates ran. Rerun the quality gates and the security review |
+| semgrep "did not complete" | It needs network access for registry rules. The review records this; complete the manual checklist |
+| `ff-call` exits with 137 | Pass the arguments with `@file` or stdin instead of on the command line |
 
-See `../CLAUDE.md` for the full lifecycle. In Claude Code, from the repository root:
+## 12. Known limitations
 
-> Use FeatureFlow. Problem: *Build a simple task management API. Users can create tasks, list their
-> tasks, update task status and delete their own tasks. Include input validation, tests and appropriate
-> access control.* Create the plan, show it to me, and after I approve, brief me on F01.
+- **Approver identity:** the server records the approver name that Claude passes in. It cannot prove a
+  human typed it; `CLAUDE.md` tells Claude to use only your explicit words.
+- **Agent control:** stop and pause are cooperative. The server cannot kill a Claude Code subagent.
+- **No push notifications:** clients poll `sdd_get_live_activity` with `since_seq`.
+- **Commands from your project:** `config.json` is a local file you control. `npm test` runs whatever
+  your project's scripts define.
+- **Secret scanning:** the built-in check is a regex pattern match, not a full scanner.
+- **One repository per server process.**
 
-`examples/sample-plan.json` is a ready-made plan for that problem.
+## Development
 
-## Known limitations
+```bash
+npm run build && npm test      # tsc (strict) + vitest
+```
 
-See `../BUILD_STATUS.md`.
+Source layout:
+
+| Path | Contents |
+|---|---|
+| `src/workflow.ts` | All workflow rules |
+| `src/server.ts` | MCP tool definitions |
+| `src/domain/` | Plan validator, DAG scheduler, merge guard, types |
+| `src/persistence/` | State store, lock, events |
+| `src/services/` | Git, command runner, quality, security, AI |
+| `src/render/` | `plan.md`, `feedback.md` and report generation |
+| `scripts/ff-call.ts` | CLI client |
