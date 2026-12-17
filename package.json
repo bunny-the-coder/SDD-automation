@@ -1,0 +1,30 @@
+{
+  "name": "featureflow-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that enforces a Spec-Driven Development workflow for Claude Code: plan DAG, TDD evidence, quality/security gates, SHA-bound approval and guarded merges.",
+  "type": "module",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/bunny-the-coder/SDD-automation.git" },
+  "bin": {
+    "featureflow-mcp": "featureflow-mcp/dist/src/index.js",
+    "featureflow-call": "featureflow-mcp/dist/scripts/ff-call.js"
+  },
+  "files": [
+    "featureflow-mcp/dist/src",
+    "featureflow-mcp/dist/scripts",
+    "featureflow-mcp/README.md",
+    "CLAUDE.md"
+  ],
+  "scripts": {
+    "prepare": "tsc -p featureflow-mcp/tsconfig.json"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
+  }
+}
