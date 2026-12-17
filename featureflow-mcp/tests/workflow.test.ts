@@ -78,6 +78,8 @@ describe("FeatureFlow end-to-end workflow (disposable repo)", () => {
     expect(r.still_running).toEqual(["F01-T01"]);
     const c = await wf.claimTask("F01-T02", "agent-2");
     expect(c.attempt).toBe("1 of 3");
+    const running = readFileSync(path.join(repo, ".featureflow", "status.md"), "utf8");
+    expect(running).toContain("| F01-T02 | In-memory task repository | agent-2 | CLAIMED | 1 of 3 |");
     const live = await wf.getLiveActivity();
     expect(live.active_tasks.map((t) => [t.id, t.agent, t.attempt])).toEqual([
       ["F01-T01", "agent-1", "1 of 3"],
@@ -110,6 +112,11 @@ describe("FeatureFlow end-to-end workflow (disposable repo)", () => {
     const r2 = await wf.recordTaskResult({ task_id: "F01-T02", agent_id: "agent-2", status: "COMPLETED", summary: "repo done", changed_files: ["test/repository.test.js"], tests_added: ["test/repository.test.js"], commands: [green("node --test")], commit_sha: sha2 });
     expect(r2.newly_ready_tasks).toEqual(["F01-T03"]);
     expect(r2.warnings[0]).toContain("red");
+
+    const status = readFileSync(path.join(repo, ".featureflow", "status.md"), "utf8");
+    expect(status).toContain("## Running now");
+    expect(status).toMatch(/\| F01-T01 Task validation module \| implementation \| COMPLETED \| 2 of 3 \| #1 agent-1: ❌ FAILED — validation rejected valid titles<br>#2 agent-1b: ✅ COMPLETED \(retry: length check was off by one\) \|/);
+    expect(status).toMatch(/\| F01 Create and list own tasks \| IN_PROGRESS \| 2\/3 \| 3 \| 1 \|/);
 
     const h = wf.getTaskHistory("F01-T01");
     expect(h.attempt_summary.map((a) => a.outcome)).toEqual(["FAILED", "COMPLETED"]);

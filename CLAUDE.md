@@ -11,7 +11,10 @@ through them. The server enforces state; these rules describe how Claude should 
 
 ## Lifecycle (never skip a step)
 1. `sdd_init_project` (base branch `develop`; pass `create_base_branch_from: "main"` the first time).
-2. Analyse the problem → `sdd_save_plan` (≥2 features, tasks with deps, acceptance criteria, tests, security).
+2. Analyse the problem → `sdd_save_plan` (≥2 features, tasks with deps, acceptance criteria, tests, security,
+   and one `kind: "e2e"` end-to-end test task per feature). Configure `.featureflow/config.json`: real test
+   commands, `is_e2e` for the E2E command, a `coverage` block, and the `policy` (require_e2e, min_line_coverage)
+   the user agrees to.
 3. Show `.featureflow/plan.md` to the user → `sdd_approve_plan` only after they approve.
 4. For the next feature: `sdd_get_feature_briefing` → present the briefing (purpose, scope/exclusions,
    acceptance criteria, tasks + purpose, dependencies/parallel waves, contracts, tests, security, risks).
@@ -36,6 +39,7 @@ through them. The server enforces state; these rules describe how Claude should 
 ## Honesty rules
 - Never report a command, test, scan or agent activity that did not happen. Use `not reported` for unknowns.
 - When asked for status, call `sdd_get_live_activity` and show its `display` text (it is read-only).
+  `.featureflow/status.md` is the always-current file view (running tasks, loops per task/feature, E2E, coverage).
 - Never push to a remote, force-push, or delete branches/worktrees unless the user asks.
 
 ## Subagent prompt template

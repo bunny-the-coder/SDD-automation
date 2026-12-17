@@ -15,6 +15,19 @@ export const QualityCommandSchema = z.object({
   when_file_exists: z.string().optional(),
   /** Counts as a test command: at least one must actually run for the gate to pass. */
   is_test: z.boolean().default(false),
+  /** End-to-end test command (e.g. Playwright, or HTTP flows against a started app). Also counts as a test. */
+  is_e2e: z.boolean().default(false),
+  /** Read coverage produced by this command and optionally enforce minimums (percent). */
+  coverage: z
+    .object({
+      /** stdout: parse the "all files" row printed by node --test --experimental-test-coverage, jest/vitest/c8 text reporters.
+       *  istanbul-summary: coverage-summary.json (json-summary reporter). lcov: an lcov.info file. */
+      source: z.enum(["stdout", "istanbul-summary", "lcov"]).default("stdout"),
+      file: z.string().optional(),
+      min_lines: z.number().min(0).max(100).optional(),
+      min_branches: z.number().min(0).max(100).optional(),
+    })
+    .optional(),
 });
 export type QualityCommand = z.infer<typeof QualityCommandSchema>;
 
@@ -22,6 +35,13 @@ export const ConfigSchema = z.object({
   schema_version: z.literal(1).default(1),
   default_max_attempts: z.number().int().min(1).max(10).default(3),
   quality_profiles: z.record(z.string(), z.array(QualityCommandSchema)).default({}),
+  /** Project-wide quality policy applied to every profile run. */
+  policy: z
+    .object({
+      require_e2e: z.boolean().default(false),
+      min_line_coverage: z.number().min(0).max(100).optional(),
+    })
+    .default({ require_e2e: false }),
   security: z
     .object({
       run_semgrep: z.boolean().default(true),

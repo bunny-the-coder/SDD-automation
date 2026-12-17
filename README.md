@@ -126,6 +126,40 @@ Example for an app in a `web/` folder:
 }
 ```
 
+### End-to-end tests and coverage
+
+Each feature's plan includes an **end-to-end test task**. It drives the real app: the browser UI with
+Playwright when there is a UI, otherwise HTTP or CLI flows. The plan check warns if a feature has
+none. In `config.json` you can:
+
+- mark the E2E command with `"is_e2e": true`;
+- add a `coverage` block to a test command, so the gate reads its coverage numbers and can enforce a
+  minimum;
+- set a project-wide `policy`.
+
+```json
+"policy": { "require_e2e": true, "min_line_coverage": 80 },
+"quality_profiles": {
+  "default": [
+    { "name": "unit", "argv": ["node", "--test", "--experimental-test-coverage"], "is_test": true,
+      "coverage": { "source": "stdout", "min_lines": 80 } },
+    { "name": "e2e", "argv": ["npx", "playwright", "test"], "is_e2e": true }
+  ]
+}
+```
+
+Coverage can be read from three sources:
+
+| `source` | Reads |
+|---|---|
+| `stdout` | The summary table printed by `node --test --experimental-test-coverage`, Jest, Vitest or c8 |
+| `istanbul-summary` | `coverage/coverage-summary.json`, written by Jest or Vitest with the `json-summary` reporter |
+| `lcov` | `coverage/lcov.info` |
+
+If E2E tests are required and none ran, or coverage is below the minimum, the gate fails and the
+feature cannot be approved. Results appear in `status.md`, in the feature report, and in the live
+status (`/mcp__featureflow__sdd_status`).
+
 Commands run without a shell, with timeouts. The first word must be one of `npm`, `npx`, `node`,
 `pnpm`, `yarn`, `tsc`, `vitest`, `jest`, `pytest`, `python3`, `go`, `cargo` or `make`.
 
@@ -135,6 +169,7 @@ FeatureFlow writes readable files into your project's `.featureflow/` folder:
 
 | File | What's in it |
 |---|---|
+| `status.md` | **Live view, updated after every change:** what is running now, each task's attempts ("loops") with outcomes and retry reasons, per-feature counts of retries, feedback rounds, quality runs, security reviews and approval requests, latest E2E and coverage results, anything that needs you, and recent activity |
 | `plan.md` | The full plan: features, task tables with status, which agent worked on each, attempts |
 | `feedback.md` | Every piece of feedback you gave and what was decided |
 | `reports/F01-report.md` | One per feature: tasks, test results, security findings, approval, merge commit |

@@ -40,6 +40,8 @@ export class StateStore {
   readonly feedbackJsonPath: string;
   readonly lockPath: string;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Called after every committed mutation (e.g. to regenerate status.md). Errors are ignored. */
+  afterCommit?: () => void;
 
   constructor(readonly root: string) {
     this.dir = path.join(root, ".featureflow");
@@ -177,6 +179,11 @@ export class StateStore {
         if (planChanged && plan) await this.writeAtomic(this.planPath, JSON.stringify(plan, null, 2) + "\n");
         await this.writeAtomic(this.statePath, JSON.stringify(state, null, 2) + "\n");
         if (events.length) await fsp.appendFile(this.eventsPath, events.map((e) => JSON.stringify(e)).join("\n") + "\n", "utf8");
+        try {
+          this.afterCommit?.();
+        } catch {
+          // status rendering must never break a state change
+        }
         return result;
       } finally {
         await this.releaseLock();

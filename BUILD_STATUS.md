@@ -41,7 +41,7 @@ _Last updated: 2026-12-16_
 | Command | Result |
 |---|---|
 | `npm run build` (tsc 5.9.3, strict) | exit 0, no errors |
-| `npx vitest run` | **4 files, 26 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
+| `npx vitest run` | **5 files, 31 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
 | `node dist/scripts/ff-call.js --list` | 35 tools listed over real MCP stdio |
 | `claude -p ... --mcp-config .mcp.json --allowedTools mcp__featureflow__sdd_health` | Claude Code called `sdd_health` and returned the server JSON (`initialised: false`) |
 | `ai_get_provider_status` / `ai_classify_feedback` (AI_PROVIDER=ollama, llama3-groq-tool-use:8b) | reachable; classified "should also let me filter by status" as `change_request` in 4.9 s; a missing model returned `ok:false, HTTP 404` and changed no state |
@@ -82,6 +82,10 @@ The end-to-end test (`tests/workflow.test.ts`) uses a disposable repository and 
   Gitleaks and Trivy are not installed; the built-in secret check is regex only.
 - **Status:** worktrees and branches are kept after merge on purpose, so remove them manually. A single
   repository root per server process.
+
+## Coverage of FeatureFlow itself
+`npm run coverage` (vitest with v8 coverage, `src/` without the entry point) currently reports lines
+81.57%, statements 76.01%, functions 74.1% and branches 64.45%.
 
 ## End-to-end trial (2026-12-16)
 A full feature was run through the server over real MCP stdio with three parallel subagents. The trial

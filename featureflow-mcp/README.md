@@ -209,6 +209,21 @@ Each command in a profile accepts these fields:
 | `when_file_exists` | Skip the command if this file is missing |
 | `timeout_ms` | Per-command timeout |
 
+Two more command fields cover E2E tests and coverage:
+
+| Field | Meaning |
+|---|---|
+| `is_e2e` | This is an end-to-end test command. It also counts as a test |
+| `coverage` | `{ "source": "stdout" \| "istanbul-summary" \| "lcov", "file"?: "...", "min_lines"?: 80, "min_branches"?: 70 }`. The gate reads this command's coverage and fails if it is below a minimum. `stdout` parses the summary row printed by `node --test --experimental-test-coverage`, Jest, Vitest or c8 |
+
+The project-wide `policy` (top level of `config.json`) has two settings:
+
+- `require_e2e: true` fails the gate unless an `is_e2e` command ran and passed.
+- `min_line_coverage: 80` fails the gate unless the measured line coverage is at least 80%.
+
+Plan tasks take a `kind`: `implementation` (the default), `e2e`, `test`, `docs`, `infra` or
+`remediation`. The plan check warns about any feature with no `e2e` task.
+
 To run a non-default profile, ask Claude to run the gates with `profile: "<name>"`.
 
 ## 6. What the server enforces
@@ -244,6 +259,7 @@ To run a non-default profile, ask Claude to run the gates with `profile: "<name>
 
 | File | Purpose |
 |---|---|
+| `status.md` | Live view, regenerated after every change: running tasks with agent, attempt and action; loops per task (each attempt's outcome and retry reason); loops per feature (attempts, retries, feedback rounds, quality runs, security reviews, approval requests); latest E2E and coverage; attention items; recent events |
 | `plan.json` | Structured plan; the source of truth |
 | `plan.md` | Readable plan: features, task tables with status, agent and attempt, feedback, merges. Regenerated after every change |
 | `feedback.md` / `feedback.json` | Append-only feedback and decision log |
@@ -372,6 +388,7 @@ includes the reasons a task is still waiting.
 
 ```bash
 npm run build && npm test      # tsc (strict) + vitest
+npm run coverage               # vitest with v8 coverage (text + coverage/coverage-summary.json)
 ```
 
 Source layout:

@@ -31,6 +31,8 @@ export const PlanTaskSchema = z.object({
   file_scope: z.array(z.string()).default([]),
   test_instructions: z.string().default(""),
   expected_output: z.string().default(""),
+  /** e2e = end-to-end test task (user-level flows through the real UI/API). */
+  kind: z.enum(["implementation", "e2e", "test", "docs", "infra", "remediation"]).default("implementation"),
   max_attempts: z.number().int().min(1).max(10).optional(),
 });
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
@@ -179,8 +181,21 @@ export interface TaskState {
   updated_at: string;
 }
 
+export interface CoverageResult {
+  source: string;
+  lines?: number;
+  branches?: number;
+  functions?: number;
+  statements?: number;
+  thresholds: { lines?: number; branches?: number };
+  passed: boolean;
+  detail: string;
+}
+
 export interface QualityCommandResult {
   name: string;
+  kind?: "test" | "e2e" | "other";
+  coverage?: CoverageResult;
   argv: string[];
   cwd: string;
   exit_code: number | null;
@@ -197,6 +212,9 @@ export interface QualityRun {
   finished_at: string;
   passed: boolean;
   results: QualityCommandResult[];
+  coverage?: CoverageResult;
+  e2e?: { ran: number; passed: boolean };
+  policy_failures?: string[];
 }
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;

@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "start": "node dist/src/index.js",
-    "call": "node dist/scripts/ff-call.js"
+    "call": "node dist/scripts/ff-call.js",
+    "coverage": "vitest run --coverage"
   },
   "engines": {
     "node": ">=20"
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }

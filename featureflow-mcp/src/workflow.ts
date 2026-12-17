@@ -7,7 +7,7 @@ import { GitService, slugify } from "./services/git-service.js";
 import { validatePlan, type PlanValidation } from "./domain/plan-validator.js";
 import { findTask, featureTasks, readinessOf, readyTasks, refreshReadiness, taskCounts } from "./domain/dag-scheduler.js";
 import { evaluateMergeGates, evaluatePreApprovalGates, latestApproval, latestQualityRun, blockingFindings, type GateCheck } from "./domain/merge-guard.js";
-import { renderFeatureReport, renderFeedbackMd, renderPlanMd, planMarker } from "./render/markdown.js";
+import { renderFeatureReport, renderFeedbackMd, renderPlanMd, renderStatusMd, planMarker } from "./render/markdown.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, loadAiConfig } from "./config.js";
 import { runQualityProfile } from "./services/quality-service.js";
 import { OWASP_CHECKLIST, runNpmAuditForChanges, runSemgrep, runSecretPatterns, type RawFinding } from "./services/security-service.js";
@@ -66,6 +66,14 @@ export class Workflow {
     this.store = new StateStore(root);
     this.git = new GitService(root);
     this.ai = new AiProvider(loadAiConfig());
+    this.store.afterCommit = () => this.renderStatus();
+  }
+
+  /** Regenerate .featureflow/status.md (running work, loops per task/feature, attention items). */
+  renderStatus(): void {
+    const state = this.store.readState();
+    if (!state) return;
+    writeFileSync(path.join(this.store.dir, "status.md"), renderStatusMd(this.store.readPlan(), state, this.store.readFeedback(), this.store.readEvents(0, 1_000_000)));
   }
 
   /** Resolve the Git toplevel of `dir`; the server is confined to it. */
@@ -354,7 +362,7 @@ export class Workflow {
       task_counts: taskCounts(Object.values(state.tasks)),
       features,
       recent_events: this.store.readEvents(0, opts.recent_events ?? 10),
-      files: { plan_md: path.join(this.store.dir, "plan.md"), feedback_md: path.join(this.store.dir, "feedback.md"), reports: path.join(this.store.dir, "reports") },
+      files: { status_md: path.join(this.store.dir, "status.md"), plan_md: path.join(this.store.dir, "plan.md"), feedback_md: path.join(this.store.dir, "feedback.md"), reports: path.join(this.store.dir, "reports") },
     };
   }
 
@@ -391,6 +399,8 @@ export class Workflow {
     const appr = fs ? latestApproval(fs.approvals) : undefined;
     const checks = [
       `Quality gates: ${q ? `${q.passed ? "passed" : "FAILED"} at ${q.head_sha.slice(0, 10)} (actual run recorded)` : "not run"}`,
+      `E2E tests: ${q?.e2e?.ran ? (q.e2e.passed ? `passed (${q.e2e.ran} command${q.e2e.ran > 1 ? "s" : ""})` : "FAILED") : q ? "none ran" : "not run"}`,
+      `Coverage: ${q?.coverage ? q.coverage.detail : q ? "not measured" : "not run"}`,
       `Security review: ${fs?.security ? `${fs.security.status}; open critical/high: ${blockingFindings(fs.findings).length}` : "not started"}`,
       `Acceptance: ${fs?.acceptance ? (fs.acceptance.valid ? `accepted by ${fs.acceptance.accepted_by}` : "invalidated") : "not given"}`,
       `Approval: ${appr ? `${appr.status} for ${appr.sha.slice(0, 10)}` : "not requested"}`,
@@ -891,10 +901,10 @@ export class Workflow {
     const out = await this.store.mutate((ctx) => {
       const f = ctx.state.features[featureId];
       const passed = outcome.passed && headAfter === head;
-      f.quality_runs.push({ profile, head_sha: head, started_at: started, finished_at: nowIso(), passed, results: outcome.results });
+      f.quality_runs.push({ profile, head_sha: head, started_at: started, finished_at: nowIso(), passed, results: outcome.results, coverage: outcome.coverage, e2e: outcome.e2e, policy_failures: outcome.policy_failures });
       f.status = passed ? "SECURITY_REVIEW" : "INTEGRATING";
       f.phase = passed ? "quality passed; security review next" : "quality gates failed";
-      ctx.emit({ type: passed ? "quality_passed" : "quality_failed", feature_id: featureId, message: `quality ${passed ? "passed" : "FAILED"} at ${head.slice(0, 10)}: ${outcome.results.map((r) => `${r.name}=${r.exit_code}`).join(", ")}${outcome.test_commands_run === 0 ? " (no test command ran)" : ""}`, data: { results: outcome.results.map((r) => ({ name: r.name, exit_code: r.exit_code, timed_out: r.timed_out })) } });
+      ctx.emit({ type: passed ? "quality_passed" : "quality_failed", feature_id: featureId, message: `quality ${passed ? "passed" : "FAILED"} at ${head.slice(0, 10)}: ${outcome.results.map((r) => `${r.name}=${r.exit_code}`).join(", ")}${outcome.coverage ? `; coverage ${outcome.coverage.detail}` : ""}${outcome.e2e.ran ? `; e2e ${outcome.e2e.passed ? "passed" : "FAILED"}` : ""}${outcome.policy_failures.length ? `; policy: ${outcome.policy_failures.join("; ")}` : ""}`, data: { results: outcome.results.map((r) => ({ name: r.name, exit_code: r.exit_code, timed_out: r.timed_out })) } });
       return {
         passed,
         head_sha: head,
@@ -902,6 +912,9 @@ export class Workflow {
         results: outcome.results,
         skipped: outcome.skipped,
         test_commands_run: outcome.test_commands_run,
+        coverage: outcome.coverage,
+        e2e: outcome.e2e,
+        policy_failures: outcome.policy_failures,
         warnings: [
           ...(headAfter !== head ? ["feature HEAD changed while gates were running; result not counted"] : []),
           ...(dirtyAfter.length ? [`worktree has uncommitted changes after the run (e.g. generated files): ${dirtyAfter.slice(0, 5).join(", ")}`] : []),
