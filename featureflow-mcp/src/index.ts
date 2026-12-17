@@ -11,6 +11,12 @@ async function main() {
   await server.connect(new StdioServerTransport());
   // stdout is the MCP channel; diagnostics go to stderr only
   console.error(`featureflow-mcp ready (repo: ${wf.root})`);
+  if (process.stdin.isTTY)
+    console.error(
+      "Note: this is an MCP stdio server. It is running and waiting for an MCP client (e.g. Claude Code) on stdin;\n" +
+        "it has no web UI and prints nothing else. Press Ctrl+C to stop. To use it, start `claude` in the repo root\n" +
+        "and approve the 'featureflow' server, or call tools with: node featureflow-mcp/dist/scripts/ff-call.js --list",
+    );
 }
 
 main().catch((e) => {
