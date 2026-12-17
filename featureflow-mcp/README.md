@@ -119,8 +119,7 @@ Example:
 To install the short `/sdd` command for yourself (it works in every repository):
 
 ```bash
-mkdir -p ~/.claude/commands
-curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+npx -y --allow-git=root github:bunny-the-coder/SDD-automation install-commands
 ```
 
 Restart `claude` after adding the server or the command. The prompts carry the full workflow rules, so

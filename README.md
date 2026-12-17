@@ -18,7 +18,13 @@ feedback after each demo, and the final merge.
 - A **Git repository** to work in: an existing project, or an empty repo with one commit
 - Optional: **semgrep**, for automated security scanning, and **Ollama**, for local AI suggestions
 
-You don't need to clone this repository. Claude Code downloads and builds FeatureFlow automatically.
+- **Access to this GitHub repository.** It is private, so you must be a collaborator and Git must be
+  able to sign in to GitHub. Check with `git ls-remote https://github.com/bunny-the-coder/SDD-automation`:
+  if it lists branches, you are set. If it asks for a password or fails, sign in first, for example
+  with `gh auth login` or a Git credential helper.
+
+You don't need to clone this repository. Claude Code downloads and builds FeatureFlow automatically,
+using your Git login.
 
 ## 2. Set it up (once)
 
@@ -45,11 +51,12 @@ Teammates who clone the project approve the server once when Claude Code asks, o
 ### Step 2 (optional): Add the short `/sdd` command
 
 ```bash
-mkdir -p ~/.claude/commands
-curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+npx -y --allow-git=root github:bunny-the-coder/SDD-automation install-commands
 ```
 
-Without this step you can still use the longer `/mcp__featureflow__sdd` command (see step 4).
+This copies the `/sdd` command into `~/.claude/commands/sdd.md`; if a different `sdd.md` is already
+there, it is backed up first. Without this step you can still use the longer `/mcp__featureflow__sdd`
+command (see step 4).
 
 ### Step 3: Check that it works
 
@@ -139,7 +146,9 @@ FeatureFlow writes readable files into your project's `.featureflow/` folder:
 
 ## 6. Updating and removing
 
-- **Update to the latest version:** run `npm cache clean --force`, then restart `claude`.
+- **Update to the latest version:** restart `claude`. npx checks GitHub for the newest commit each
+  time it starts. If you still get an old version, run `npm cache clean --force`. Rerun the
+  `install-commands` command to update `/sdd`.
 - **Pin a version:** add `#<tag or commit>` to the end of `github:bunny-the-coder/SDD-automation`.
 - **Remove it:** `claude mcp remove featureflow --scope user` (or `--scope project`), and delete
   `~/.claude/commands/sdd.md`.
@@ -149,7 +158,8 @@ FeatureFlow writes readable files into your project's `.featureflow/` folder:
 | Problem | Fix |
 |---|---|
 | `/mcp` shows featureflow as *pending* | Approve it in the `/mcp` menu |
-| `/mcp` shows *failed* | Check `node --version` (needs 20+). Run `npm cache clean --force` and restart `claude` |
+| `/mcp` shows *failed* | Check `node --version` (needs 20+) and that `git ls-remote https://github.com/bunny-the-coder/SDD-automation` works (repository access). Then run `npm cache clean --force` and restart `claude` |
+| Install asks for a GitHub password, or says *repository not found* | You need access to the private repository and a Git login (`gh auth login`) |
 | `EALLOWGIT` error | Keep `--allow-git=root` in the command; npm 12+ requires it |
 | `/sdd` is not in the menu | Repeat step 2, then restart `claude`. Or use `/mcp__featureflow__sdd` |
 | Claude says the tests didn't run | Fix your test command in `.featureflow/config.json` (section 4) |
