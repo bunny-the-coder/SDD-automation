@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { Workflow, TaskResultInputSchema } from "./workflow.js";
+import { registerPrompts } from "./prompts.js";
 import { FeatureflowError } from "./persistence/state-store.js";
 import { AgentId, CommandEvidenceSchema, FeatureId, PlanFeatureSchema, PlanInputSchema, SEVERITIES, TaskId } from "./domain/types.js";
 
@@ -230,6 +231,8 @@ export function buildServer(wf: Workflow): McpServer {
   server.registerResource("state", "featureflow://project/state", { mimeType: "application/json", description: "Execution state (state.json)" }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(wf.store.readState() ?? {}, null, 2) }],
   }));
+
+  registerPrompts(server);
 
   return server;
 }

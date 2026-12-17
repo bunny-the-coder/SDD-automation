@@ -99,7 +99,34 @@ then start `claude` here and approve the server.
 > Running the server by hand (`npm start` or `node dist/src/index.js`) does not open anything. It is a
 > stdio server: it prints one "ready" line and waits for an MCP client. Press Ctrl+C to stop it.
 
-## 4. How to use it (the workflow)
+## 4. Start a project: `/sdd <description>`
+
+Once the server is added, start a project from any repository with a slash command:
+
+| Command | Available | What it does |
+|---|---|---|
+| `/mcp__featureflow__sdd <description>` | everywhere FeatureFlow is installed (built into the server) | Starts the whole workflow: initialise → plan → your approval → feature briefing → … |
+| `/mcp__featureflow__sdd_continue` | same | Picks up where you left off (reads the status, then does the next step) |
+| `/mcp__featureflow__sdd_status` | same | Shows the live status, read-only |
+| `/sdd <description>` | after a one-time install (below) | Short alias for `/mcp__featureflow__sdd` |
+
+Example:
+
+```
+/sdd Build an expense-splitting app for friends: groups, shared expenses, balances, a SQLite database, a REST API and a web UI.
+```
+
+To install the short `/sdd` command for yourself (it works in every repository):
+
+```bash
+mkdir -p ~/.claude/commands
+curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+```
+
+Restart `claude` after adding the server or the command. The prompts carry the full workflow rules, so
+the target repository does not need its own `CLAUDE.md`.
+
+## 4b. How to use it (the workflow)
 
 You talk to Claude normally, and Claude calls the tools. For example:
 

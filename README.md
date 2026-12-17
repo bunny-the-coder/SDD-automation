@@ -15,10 +15,17 @@ claude mcp add featureflow --scope user -- npx -y --allow-git=root github:bunny-
 claude mcp add featureflow --scope project -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
 ```
 
-Then start `claude` in the repository and tell it something like:
+Then start `claude` in the repository and run:
 
-> Use FeatureFlow. Problem: *<your problem statement>*. Create the plan, show it to me, and after I
-> approve it, brief me on the first feature.
+```
+/mcp__featureflow__sdd <describe what you want to build>
+```
+
+For a shorter `/sdd <description>`, install the personal command once:
+
+```bash
+mkdir -p ~/.claude/commands && curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+```
 
 ## Documentation
 

@@ -65,6 +65,12 @@ describe("MCP server over stdio", () => {
       const names = tools.map((t) => t.name);
       for (const n of ["sdd_init_project", "sdd_save_plan", "sdd_get_ready_tasks", "sdd_claim_task", "git_merge_approved_feature", "sdd_get_live_activity", "ai_get_provider_status"]) expect(names).toContain(n);
       expect(names.some((n) => /shell|exec/i.test(n))).toBe(false);
+      const { prompts } = await client.listPrompts();
+      expect(prompts.map((p) => p.name).sort()).toEqual(["sdd", "sdd_continue", "sdd_status"]);
+      const start = await client.getPrompt({ name: "sdd", arguments: { description: "Build a todo app" } });
+      const text = (start.messages[0].content as { text: string }).text;
+      expect(text).toContain("Build a todo app");
+      expect(text).toContain("sdd_save_plan");
       const h = await client.callTool({ name: "sdd_health", arguments: {} });
       const body = JSON.parse((h.content as { text: string }[])[0].text);
       expect(body.repo_root).toBe(repo);
