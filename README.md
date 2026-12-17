@@ -1,44 +1,175 @@
-# SDD-automation
+# FeatureFlow: spec-driven development for Claude Code
 
-**FeatureFlow MCP**: an MCP server that lets Claude Code run a Spec-Driven Development workflow with
-server-enforced rules. Claude writes the plan and the tasks. The server checks dependencies, test
-evidence, and quality and security gates, and merges a feature into `develop` only after you approve
-its exact commit.
+FeatureFlow is an **MCP server** for Claude Code. You describe what you want to build, and Claude
+plans it as features and tasks, builds it with test-first agents, checks quality and security, and
+shows you the result. FeatureFlow tracks every step and **refuses to merge anything into `develop`
+until you approve the exact code**.
 
-## Quick start: add it to any repository
+You stay in control. Claude stops and asks you at every decision: the plan, each feature's scope,
+feedback after each demo, and the final merge.
+
+---
+
+## 1. What you need
+
+- **Claude Code**, installed and signed in (`claude --version`)
+- **Node.js 20 or newer** (`node --version`)
+- **Git 2.38 or newer** (`git --version`)
+- A **Git repository** to work in: an existing project, or an empty repo with one commit
+- Optional: **semgrep**, for automated security scanning, and **Ollama**, for local AI suggestions
+
+You don't need to clone this repository. Claude Code downloads and builds FeatureFlow automatically.
+
+## 2. Set it up (once)
+
+### Step 1: Add the FeatureFlow server
+
+Pick one option.
+
+**For yourself, in all your projects (recommended):**
 
 ```bash
-# for you, in every repository:
 claude mcp add featureflow --scope user -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
-
-# or for a team, in one repository (writes a .mcp.json to commit; teammates approve it via /mcp):
-claude mcp add featureflow --scope project -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
 ```
 
-Then start `claude` in the repository and run:
-
-```
-/mcp__featureflow__sdd <describe what you want to build>
-```
-
-For a shorter `/sdd <description>`, install the personal command once:
+**For one project and everyone who works on it:** run this inside that project, then commit the
+`.mcp.json` file it creates:
 
 ```bash
-mkdir -p ~/.claude/commands && curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+claude mcp add featureflow --scope project -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
+git add .mcp.json && git commit -m "Add FeatureFlow MCP server"
 ```
 
-## Documentation
+Teammates who clone the project approve the server once when Claude Code asks, or through `/mcp`.
 
-- [`featureflow-mcp/README.md`](featureflow-mcp/README.md): install, Claude Code setup, the workflow
-  step by step, configuration, tool reference and troubleshooting
-- [`CLAUDE.md`](CLAUDE.md): the rules Claude follows when using FeatureFlow, and the subagent prompt
-  template
-- [`BUILD_STATUS.md`](BUILD_STATUS.md): build log, test evidence and known limitations
+### Step 2 (optional): Add the short `/sdd` command
 
-## Repository layout
+```bash
+mkdir -p ~/.claude/commands
+curl -fsSL https://raw.githubusercontent.com/bunny-the-coder/SDD-automation/main/claude-commands/sdd.md -o ~/.claude/commands/sdd.md
+```
 
-| Path | Contents |
+Without this step you can still use the longer `/mcp__featureflow__sdd` command (see step 4).
+
+### Step 3: Check that it works
+
+```bash
+cd /path/to/your/project
+claude
+```
+
+Inside Claude Code, type `/mcp`. You should see **featureflow** marked as connected. The first start
+takes a few seconds while it downloads and builds. From the terminal, `claude mcp list` should show
+`featureflow … ✔ Connected`.
+
+## 3. Use it
+
+### Step 4: Describe what you want to build
+
+Inside Claude Code, in your project:
+
+```
+/sdd Build a small expense-splitting app: friends create groups, add shared expenses, and see who owes whom. SQLite database, REST API and a web UI.
+```
+
+If you skipped step 2, use `/mcp__featureflow__sdd <description>` instead. It does the same thing.
+
+### Step 5: Work through the steps with Claude
+
+| # | What Claude does | What you do |
+|---|---|---|
+| 1 | Sets up FeatureFlow in your repo and creates a `develop` branch | — |
+| 2 | Looks at your repo and writes a plan: features, tasks, dependencies, acceptance criteria, tests | **Review** `.featureflow/plan.md`, then approve it or ask for changes |
+| 3 | Briefs you on the first feature: what it does, its tasks, which run in parallel | **Confirm** or correct the scope |
+| 4 | Creates a feature branch and starts agents on the tasks. Each writes tests first, then the code | Wait, or ask for status |
+| 5 | Runs the tests, quality checks and a security review | — |
+| 6 | **Demos** the feature and asks for your feedback | Say what to change, or that you're happy |
+| 7 | If you asked for changes: updates the plan, implements them, re-tests and demos again | Repeat until you're satisfied |
+| 8 | Asks you to accept the feature, then to approve merging one exact commit | **Accept**, then **approve** |
+| 9 | Merges the feature into `develop`, then briefs you on the next feature | — |
+
+Nothing is merged without your explicit approval. If the code changes after you approve, the approval
+is cancelled and Claude asks you again. Nothing is ever pushed to GitHub unless you ask.
+
+### Commands you can use any time
+
+| Command | What it does |
 |---|---|
-| `featureflow-mcp/` | The MCP server (TypeScript) and its tests |
-| `.mcp.json` | Registers the server with Claude Code for this repository |
-| `.featureflow/` | Created at runtime in the managed repository; holds plan, state and reports. Not committed |
+| `/sdd <description>` or `/mcp__featureflow__sdd <description>` | Start a new project |
+| `/mcp__featureflow__sdd_status` | Show what's happening right now: feature, tasks, agents, attempts, checks. Changes nothing |
+| `/mcp__featureflow__sdd_continue` | Pick up where you left off, for example in a new Claude session |
+
+You can also just ask in plain words: *"what are you working on?"*, *"pause"*, *"resume"*,
+*"why did F01-T02 fail?"*, *"retry F01-T03"*, *"show me the plan"*.
+
+## 4. Set your project's test command (important)
+
+FeatureFlow only marks a feature as passing if your tests actually run. After the first `/sdd` run, open
+`.featureflow/config.json` in your project. The default runs `npm install` and `npm test` at the
+repository root. If your project is different, change it, or ask Claude to set it for you.
+
+Example for an app in a `web/` folder:
+
+```json
+"quality_profiles": {
+  "default": [
+    { "name": "install", "argv": ["npm", "ci"], "cwd": "web" },
+    { "name": "tests", "argv": ["npm", "test"], "cwd": "web", "is_test": true }
+  ]
+}
+```
+
+Commands run without a shell, with timeouts. The first word must be one of `npm`, `npx`, `node`,
+`pnpm`, `yarn`, `tsc`, `vitest`, `jest`, `pytest`, `python3`, `go`, `cargo` or `make`.
+
+## 5. Where to see everything
+
+FeatureFlow writes readable files into your project's `.featureflow/` folder:
+
+| File | What's in it |
+|---|---|
+| `plan.md` | The full plan: features, task tables with status, which agent worked on each, attempts |
+| `feedback.md` | Every piece of feedback you gave and what was decided |
+| `reports/F01-report.md` | One per feature: tasks, test results, security findings, approval, merge commit |
+| `config.json` | Your test and quality commands |
+| `state.json`, `events.jsonl` | Machine state and the full audit log |
+| `worktrees/` | Working copies of feature and task branches |
+
+`.featureflow/` is not committed automatically; commit it yourself if your team wants to share it.
+
+## 6. Updating and removing
+
+- **Update to the latest version:** run `npm cache clean --force`, then restart `claude`.
+- **Pin a version:** add `#<tag or commit>` to the end of `github:bunny-the-coder/SDD-automation`.
+- **Remove it:** `claude mcp remove featureflow --scope user` (or `--scope project`), and delete
+  `~/.claude/commands/sdd.md`.
+
+## 7. If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| `/mcp` shows featureflow as *pending* | Approve it in the `/mcp` menu |
+| `/mcp` shows *failed* | Check `node --version` (needs 20+). Run `npm cache clean --force` and restart `claude` |
+| `EALLOWGIT` error | Keep `--allow-git=root` in the command; npm 12+ requires it |
+| `/sdd` is not in the menu | Repeat step 2, then restart `claude`. Or use `/mcp__featureflow__sdd` |
+| Claude says the tests didn't run | Fix your test command in `.featureflow/config.json` (section 4) |
+| You edited `plan.md` and work stopped | `plan.md` is generated, so make changes by asking Claude. To reset it, ask Claude to "regenerate plan.md" |
+
+---
+
+## More documentation
+
+- [`featureflow-mcp/README.md`](featureflow-mcp/README.md): full reference covering every tool, the rules
+  the server enforces, configuration, the `ff-call` CLI and the optional Ollama setup
+- [`CLAUDE.md`](CLAUDE.md): the workflow rules Claude follows
+- [`BUILD_STATUS.md`](BUILD_STATUS.md): build history, test evidence and known limitations
+
+### Developing FeatureFlow itself
+
+```bash
+git clone https://github.com/bunny-the-coder/SDD-automation.git
+cd SDD-automation/featureflow-mcp
+npm install && npm run build && npm test
+```
+
+Inside this repository, `.mcp.json` runs the local build, so you can test changes before pushing.
