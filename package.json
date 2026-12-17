@@ -23,9 +23,10 @@
     "prepare": "tsc -p featureflow-mcp/tsconfig.json"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },

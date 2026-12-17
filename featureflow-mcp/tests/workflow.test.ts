@@ -115,7 +115,7 @@ describe("FeatureFlow end-to-end workflow (disposable repo)", () => {
 
     const status = readFileSync(path.join(repo, ".featureflow", "status.md"), "utf8");
     expect(status).toContain("## Running now");
-    expect(status).toMatch(/\| F01-T01 Task validation module \| implementation \| COMPLETED \| 2 of 3 \| #1 agent-1: ❌ FAILED — validation rejected valid titles<br>#2 agent-1b: ✅ COMPLETED \(retry: length check was off by one\) \|/);
+    expect(status).toMatch(/\| F01-T01 Task validation module \| COMPLETED \| 2 of 3 \| #1 agent-1: ❌ FAILED — validation rejected valid titles<br>#2 agent-1b: ✅ COMPLETED \(retry: length check was off by one\) \|/);
     expect(status).toMatch(/\| F01 Create and list own tasks \| IN_PROGRESS \| 2\/3 \| 3 \| 1 \|/);
 
     const h = wf.getTaskHistory("F01-T01");

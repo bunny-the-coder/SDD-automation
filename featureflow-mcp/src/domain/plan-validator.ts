@@ -44,8 +44,6 @@ export function validatePlan(raw: unknown): PlanValidation & { plan?: PlanInput 
     if (f.tasks.length === 0) errors.push({ code: "empty_feature", message: `feature ${f.id} has no tasks`, path: f.id });
     if (f.test_commands.length === 0 && !f.test_strategy)
       warnings.push({ code: "no_test_strategy", message: `feature ${f.id} has no test strategy or test commands`, path: f.id });
-    if (f.tasks.length && !f.tasks.some((t) => t.kind === "e2e"))
-      warnings.push({ code: "no_e2e_task", message: `feature ${f.id} has no end-to-end test task (task kind "e2e")`, path: f.id });
     if (f.security_considerations.length === 0)
       warnings.push({ code: "no_security", message: `feature ${f.id} lists no security considerations`, path: f.id });
   }

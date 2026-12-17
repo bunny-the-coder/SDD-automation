@@ -41,7 +41,7 @@ _Last updated: 2026-12-16_
 | Command | Result |
 |---|---|
 | `npm run build` (tsc 5.9.3, strict) | exit 0, no errors |
-| `npx vitest run` | **5 files, 31 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
+| `npx vitest run` | **6 files, 36 tests passed** (validator 6, DAG 3, git/quality/MCP 5, end-to-end workflow 11) |
 | `node dist/scripts/ff-call.js --list` | 35 tools listed over real MCP stdio |
 | `claude -p ... --mcp-config .mcp.json --allowedTools mcp__featureflow__sdd_health` | Claude Code called `sdd_health` and returned the server JSON (`initialised: false`) |
 | `ai_get_provider_status` / `ai_classify_feedback` (AI_PROVIDER=ollama, llama3-groq-tool-use:8b) | reachable; classified "should also let me filter by status" as `change_request` in 4.9 s; a missing model returned `ok:false, HTTP 404` and changed no state |
@@ -82,6 +82,24 @@ The end-to-end test (`tests/workflow.test.ts`) uses a disposable repository and 
   Gitleaks and Trivy are not installed; the built-in secret check is regex only.
 - **Status:** worktrees and branches are kept after merge on purpose, so remove them manually. A single
   repository root per server process.
+
+## 2026-12-17: Python/Java, coverage formats, AI provider setup
+- Reverted the E2E additions (task `kind`, `is_e2e`, `policy.require_e2e`, the missing-E2E warning). Coverage
+  is now measured on the tests that already exist.
+- Python and Java: allowlist extended (python, uv, poetry, pip, coverage, tox, mvn, ./mvnw, gradle,
+  ./gradlew, java, javac, bun, dotnet). `sdd_init_project` writes a profile detected from package.json,
+  pyproject.toml / requirements.txt, pom.xml, build.gradle[.kts].
+- Coverage sources: pytest-cov/coverage.py `TOTAL` row, Cobertura XML and JaCoCo XML, next to the
+  existing Node/istanbul/lcov sources.
+- AI: an `anthropic` provider (official SDK, structured outputs) next to `ollama`; `ai_setup_provider` creates
+  `.featureflow/ai.env` (mode 600, git-excluded, Claude Code Read/Edit denied); settings re-read per call.
+- Evidence:
+  - `npx vitest run`: 36 passed, including a real pytest + pytest-cov run (50% lines, gate fails a 95% minimum).
+  - A real Maven + JaCoCo project run by hand: `mvn -B verify` exit 0. JaCoCo reported 25% lines
+    (1 of 4), and the gate failed 50% and 90% minimums and passed a 20% one.
+  - `claude -p` with Read allowed could not read `ai.env` (deny rule held).
+  - Not tested: a live Anthropic API call, because no credentials were available on this machine
+    (failure paths are tested and never show the key); a GitHub Codespace.
 
 ## Coverage of FeatureFlow itself
 `npm run coverage` (vitest with v8 coverage, `src/` without the entry point) currently reports lines

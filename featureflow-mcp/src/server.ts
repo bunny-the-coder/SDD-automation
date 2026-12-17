@@ -1,3 +1,4 @@
+import { AI_PROVIDERS } from "./config.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { Workflow, TaskResultInputSchema } from "./workflow.js";
@@ -219,8 +220,14 @@ export function buildServer(wf: Workflow): McpServer {
   );
 
   // ---- optional AI
-  tool("ai_get_provider_status", "Report the optional AI provider (none|ollama), endpoint reachability and configured model. No secrets.", {}, () => wf.aiProviderStatus(), true);
-  tool("ai_classify_feedback", "Optional: ask the local Ollama model to suggest a feedback classification (schema-validated suggestion only; never changes state). Falls back with a clear error when unavailable.", { feature_id: FeatureId, feedback: z.string().min(1).max(4000) }, (a) => wf.aiClassifyFeedback(a.feature_id, a.feedback));
+  tool(
+    "ai_setup_provider",
+    "Record the user's choice of optional AI assistance (none | anthropic | ollama) and create .featureflow/ai.env for them to fill in themselves. The file is mode 600, excluded from git, and Claude Code is denied Read/Edit on it. Only call after asking the user which provider they want. Never ask for keys in chat and never read the file.",
+    { provider: z.enum(AI_PROVIDERS), model: z.string().min(1).max(100).optional().describe("Model id; anthropic defaults to claude-opus-5-5") },
+    (a) => wf.aiSetupProvider(a.provider, a.model),
+  );
+  tool("ai_get_provider_status", "Report the optional AI provider (none | anthropic | ollama), endpoint reachability, configured model and where each setting came from (key names only, never values).", {}, () => wf.aiProviderStatus(), true);
+  tool("ai_classify_feedback", "Optional: ask the configured AI provider (Anthropic or Ollama) to suggest a feedback classification (schema-validated suggestion only; never changes state). Falls back with a clear error when unavailable.", { feature_id: FeatureId, feedback: z.string().min(1).max(4000) }, (a) => wf.aiClassifyFeedback(a.feature_id, a.feedback));
 
   // ---- read-only resources
   server.registerResource("plan-md", "featureflow://project/plan", { mimeType: "text/markdown", description: "Human-readable plan (plan.md)" }, async (uri) => {

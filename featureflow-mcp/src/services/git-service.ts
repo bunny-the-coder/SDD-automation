@@ -116,7 +116,7 @@ export class GitService {
     const excludeFile = path.join(commonDir, "info", "exclude");
     await fsp.mkdir(path.dirname(excludeFile), { recursive: true });
     const existing = existsSync(excludeFile) ? await fsp.readFile(excludeFile, "utf8") : "";
-    const wanted = [".featureflow/worktrees/", ".featureflow/state.lock", ".featureflow/*.tmp"];
+    const wanted = [".featureflow/worktrees/", ".featureflow/state.lock", ".featureflow/*.tmp", ".featureflow/ai.env", ".claude/settings.local.json"];
     const missing = wanted.filter((w) => !existing.split("\n").includes(w));
     if (missing.length)
       await fsp.appendFile(excludeFile, `${existing.endsWith("\n") || !existing ? "" : "\n"}# FeatureFlow MCP\n${missing.join("\n")}\n`);

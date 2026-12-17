@@ -8,7 +8,8 @@ import { validatePlan, type PlanValidation } from "./domain/plan-validator.js";
 import { findTask, featureTasks, readinessOf, readyTasks, refreshReadiness, taskCounts } from "./domain/dag-scheduler.js";
 import { evaluateMergeGates, evaluatePreApprovalGates, latestApproval, latestQualityRun, blockingFindings, type GateCheck } from "./domain/merge-guard.js";
 import { renderFeatureReport, renderFeedbackMd, renderPlanMd, renderStatusMd, planMarker } from "./render/markdown.js";
-import { configPath, DEFAULT_CONFIG, loadConfig, loadAiConfig } from "./config.js";
+import { configPath, defaultConfigFor, loadConfig, loadAiConfig, AI_ENV_FILE, type AiProviderName } from "./config.js";
+import { setupAiEnv } from "./services/ai-env.js";
 import { runQualityProfile } from "./services/quality-service.js";
 import { OWASP_CHECKLIST, runNpmAuditForChanges, runSemgrep, runSecretPatterns, type RawFinding } from "./services/security-service.js";
 import { AiProvider } from "./services/ai-provider.js";
@@ -60,12 +61,10 @@ function isRelSafe(p: string): boolean {
 export class Workflow {
   readonly store: StateStore;
   readonly git: GitService;
-  readonly ai: AiProvider;
 
   constructor(readonly root: string) {
     this.store = new StateStore(root);
     this.git = new GitService(root);
-    this.ai = new AiProvider(loadAiConfig());
     this.store.afterCommit = () => this.renderStatus();
   }
 
@@ -174,7 +173,7 @@ export class Workflow {
       state_dir: this.store.dir,
       initialised: !!state,
       project: state ? { id: state.project_id, name: state.project_name, status: state.project_status, workflow: state.workflow_status } : undefined,
-      ai_provider: loadAiConfig().provider,
+      ai_provider: loadAiConfig(this.root).provider,
     };
   }
 
@@ -201,7 +200,7 @@ export class Workflow {
     await this.git.ensureLocalExcludes();
     if (!existsSync(configPath(this.root))) {
       mkdirSync(this.store.dir, { recursive: true });
-      writeFileSync(configPath(this.root), JSON.stringify(DEFAULT_CONFIG, null, 2) + "\n");
+      writeFileSync(configPath(this.root), JSON.stringify(defaultConfigFor(this.root), null, 2) + "\n");
     }
     const at = nowIso();
     const initial: FeatureflowState = {
@@ -399,7 +398,6 @@ export class Workflow {
     const appr = fs ? latestApproval(fs.approvals) : undefined;
     const checks = [
       `Quality gates: ${q ? `${q.passed ? "passed" : "FAILED"} at ${q.head_sha.slice(0, 10)} (actual run recorded)` : "not run"}`,
-      `E2E tests: ${q?.e2e?.ran ? (q.e2e.passed ? `passed (${q.e2e.ran} command${q.e2e.ran > 1 ? "s" : ""})` : "FAILED") : q ? "none ran" : "not run"}`,
       `Coverage: ${q?.coverage ? q.coverage.detail : q ? "not measured" : "not run"}`,
       `Security review: ${fs?.security ? `${fs.security.status}; open critical/high: ${blockingFindings(fs.findings).length}` : "not started"}`,
       `Acceptance: ${fs?.acceptance ? (fs.acceptance.valid ? `accepted by ${fs.acceptance.accepted_by}` : "invalidated") : "not given"}`,
@@ -901,10 +899,10 @@ export class Workflow {
     const out = await this.store.mutate((ctx) => {
       const f = ctx.state.features[featureId];
       const passed = outcome.passed && headAfter === head;
-      f.quality_runs.push({ profile, head_sha: head, started_at: started, finished_at: nowIso(), passed, results: outcome.results, coverage: outcome.coverage, e2e: outcome.e2e, policy_failures: outcome.policy_failures });
+      f.quality_runs.push({ profile, head_sha: head, started_at: started, finished_at: nowIso(), passed, results: outcome.results, coverage: outcome.coverage, policy_failures: outcome.policy_failures });
       f.status = passed ? "SECURITY_REVIEW" : "INTEGRATING";
       f.phase = passed ? "quality passed; security review next" : "quality gates failed";
-      ctx.emit({ type: passed ? "quality_passed" : "quality_failed", feature_id: featureId, message: `quality ${passed ? "passed" : "FAILED"} at ${head.slice(0, 10)}: ${outcome.results.map((r) => `${r.name}=${r.exit_code}`).join(", ")}${outcome.coverage ? `; coverage ${outcome.coverage.detail}` : ""}${outcome.e2e.ran ? `; e2e ${outcome.e2e.passed ? "passed" : "FAILED"}` : ""}${outcome.policy_failures.length ? `; policy: ${outcome.policy_failures.join("; ")}` : ""}`, data: { results: outcome.results.map((r) => ({ name: r.name, exit_code: r.exit_code, timed_out: r.timed_out })) } });
+      ctx.emit({ type: passed ? "quality_passed" : "quality_failed", feature_id: featureId, message: `quality ${passed ? "passed" : "FAILED"} at ${head.slice(0, 10)}: ${outcome.results.map((r) => `${r.name}=${r.exit_code}`).join(", ")}${outcome.coverage ? `; coverage ${outcome.coverage.detail}` : ""}${outcome.policy_failures.length ? `; policy: ${outcome.policy_failures.join("; ")}` : ""}`, data: { results: outcome.results.map((r) => ({ name: r.name, exit_code: r.exit_code, timed_out: r.timed_out })) } });
       return {
         passed,
         head_sha: head,
@@ -913,7 +911,6 @@ export class Workflow {
         skipped: outcome.skipped,
         test_commands_run: outcome.test_commands_run,
         coverage: outcome.coverage,
-        e2e: outcome.e2e,
         policy_failures: outcome.policy_failures,
         warnings: [
           ...(headAfter !== head ? ["feature HEAD changed while gates were running; result not counted"] : []),
@@ -1269,8 +1266,21 @@ export class Workflow {
 
   // ------------------------------------------------------------------ AI assistance (optional)
 
+  /** AI settings are re-read on every call, so edits to .featureflow/ai.env apply without a restart. */
+  get ai(): AiProvider {
+    return new AiProvider(loadAiConfig(this.root));
+  }
+
   async aiProviderStatus() {
     return this.ai.status();
+  }
+
+  /** Record the user's AI choice and create the credentials file they fill in themselves. Never reads secrets back. */
+  async aiSetupProvider(provider: AiProviderName, model?: string) {
+    const r = await setupAiEnv(this.root, provider, model);
+    await this.git.ensureLocalExcludes();
+    await this.store.mutate((ctx) => ctx.emit({ type: "ai_configured", actor: "user", message: `AI provider set to ${provider}${model ? ` (${model})` : ""}; credentials file ${AI_ENV_FILE}` }));
+    return r;
   }
 
   async aiClassifyFeedback(featureId: string, feedback: string) {
@@ -1279,7 +1289,8 @@ export class Workflow {
     const context = f ? `${f.id} ${f.title}: ${f.description}\nAcceptance: ${f.acceptance_criteria.join("; ")}` : featureId;
     const correlation = `ai-${randomUUID().slice(0, 8)}`;
     await this.store.mutate((ctx) => ctx.emit({ type: "ai_started", actor: "ai-provider", feature_id: featureId, message: `AI assistance: ${this.ai.cfg.provider} / ${this.ai.cfg.model ?? "no model"} — classifying feedback — running`, data: { correlation, operation: "classify_feedback" } }));
-    const r = await this.ai.classifyFeedback(feedback, context);
+    const ai = this.ai;
+    const r = await ai.classifyFeedback(feedback, context);
     await this.store.mutate((ctx) =>
       ctx.emit({ type: r.ok ? "ai_completed" : "ai_failed", actor: "ai-provider", feature_id: featureId, message: `AI assistance: ${r.provider} / ${r.model ?? "no model"} — classify_feedback — ${r.ok ? "succeeded (schema-valid)" : `failed: ${r.error}`} in ${r.duration_ms}ms`, data: { correlation, operation: r.operation, duration_ms: r.duration_ms, ok: r.ok } }),
     );

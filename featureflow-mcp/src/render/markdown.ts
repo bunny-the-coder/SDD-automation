@@ -112,9 +112,8 @@ export function renderFeatureReport(plan: Plan, state: FeatureflowState, feature
     `## Quality gates\n\n` +
       (q
         ? `Profile \`${q.profile}\` at \`${q.head_sha.slice(0, 10)}\` — **${q.passed ? "PASSED" : "FAILED"}** (${q.finished_at})\n\n| Command | Exit | Duration | Result |\n|---|---|---|---|\n` +
-          q.results.map((r) => `| \`${esc(r.argv.join(" "))}\`${r.kind === "e2e" ? " (e2e)" : ""} | ${r.exit_code}${r.timed_out ? " (timeout)" : ""} | ${r.duration_ms}ms | ${r.passed ? "pass" : "FAIL"} |`).join("\n") +
-          `\n\n- **E2E tests:** ${q.e2e?.ran ? (q.e2e.passed ? `passed (${q.e2e.ran} command(s))` : "FAILED") : "none ran"}` +
-          `\n- **Coverage:** ${q.coverage ? `${q.coverage.detail}${q.coverage.thresholds.lines !== undefined ? ` (min lines ${q.coverage.thresholds.lines}%)` : ""}` : "not measured"}` +
+          q.results.map((r) => `| \`${esc(r.argv.join(" "))}\` | ${r.exit_code}${r.timed_out ? " (timeout)" : ""} | ${r.duration_ms}ms | ${r.passed ? "pass" : "FAIL"} |`).join("\n") +
+          `\n\n- **Coverage:** ${q.coverage ? `${q.coverage.detail}${q.coverage.thresholds.lines !== undefined ? ` (min lines ${q.coverage.thresholds.lines}%)` : ""}` : "not measured"}` +
           (q.policy_failures?.length ? `\n- **Policy failures:** ${q.policy_failures.join("; ")}` : "")
         : "_No quality run recorded._"),
   );
@@ -193,7 +192,7 @@ export function renderStatusMd(plan: Plan | undefined, state: FeatureflowState, 
   o.push(`## Needs your attention\n\n${attention.length ? attention.map((x) => `- ${esc(x)}`).join("\n") : "_Nothing right now._"}`);
 
   o.push(`## Loops per feature`);
-  let ft = `| Feature | Status | Tasks done | Task attempts | Retries | Feedback rounds | Quality runs | Security reviews | Approval requests | E2E (latest) | Coverage (latest) |\n|---|---|---|---|---|---|---|---|---|---|---|`;
+  let ft = `| Feature | Status | Tasks done | Task attempts | Retries | Feedback rounds | Quality runs | Security reviews | Approval requests | Coverage (latest) |\n|---|---|---|---|---|---|---|---|---|---|`;
   for (const f of plan?.features ?? []) {
     const st = state.features[f.id];
     const ts = f.tasks.map((t) => state.tasks[t.id]).filter(Boolean);
@@ -205,7 +204,7 @@ export function renderStatusMd(plan: Plan | undefined, state: FeatureflowState, 
     const qp = q.filter((r) => r.passed).length;
     const sec = events.filter((e) => e.feature_id === f.id && e.type === "security_review_completed").length;
     const last = q.at(-1);
-    ft += `\n| ${f.id} ${esc(f.title)} | ${st?.status ?? "PLANNED"} | ${ts.filter((t) => t.status === "COMPLETED").length}/${f.tasks.length} | ${attempts} | ${retries} | ${fb.length}${changes ? ` (${changes} change/bug)` : ""} | ${q.length}${q.length ? ` (${qp} passed, ${q.length - qp} failed)` : ""} | ${sec} | ${st?.approvals.length ?? 0} | ${last ? (last.e2e?.ran ? (last.e2e.passed ? "passed" : "FAILED") : "none ran") : "—"} | ${last?.coverage ? esc(last.coverage.detail) : last ? "not measured" : "—"} |`;
+    ft += `\n| ${f.id} ${esc(f.title)} | ${st?.status ?? "PLANNED"} | ${ts.filter((t) => t.status === "COMPLETED").length}/${f.tasks.length} | ${attempts} | ${retries} | ${fb.length}${changes ? ` (${changes} change/bug)` : ""} | ${q.length}${q.length ? ` (${qp} passed, ${q.length - qp} failed)` : ""} | ${sec} | ${st?.approvals.length ?? 0} | ${last?.coverage ? esc(last.coverage.detail) : last ? "not measured" : "—"} |`;
   }
   o.push(ft);
 
@@ -213,7 +212,7 @@ export function renderStatusMd(plan: Plan | undefined, state: FeatureflowState, 
   const started = (plan?.features ?? []).filter((f) => f.id === fid || f.tasks.some((t) => (state.tasks[t.id]?.attempts.length ?? 0) > 0));
   if (!started.length) o.push("_No task has started yet._");
   for (const f of started) {
-    let t = `### ${f.id} — ${esc(f.title)}\n\n| Task | Kind | Status | Attempts | History (one entry per loop) |\n|---|---|---|---|---|`;
+    let t = `### ${f.id} — ${esc(f.title)}\n\n| Task | Status | Attempts | History (one entry per loop) |\n|---|---|---|---|`;
     for (const pt of f.tasks) {
       const ts = state.tasks[pt.id];
       if (!ts) continue;
@@ -224,7 +223,7 @@ export function renderStatusMd(plan: Plan | undefined, state: FeatureflowState, 
         : ts.pending_retry
           ? `next attempt scheduled: ${esc(ts.pending_retry.reason)}`
           : "—";
-      t += `\n| ${pt.id} ${esc(pt.title)} | ${pt.kind ?? "implementation"} | ${ts.status} | ${ts.attempts.length} of ${ts.max_attempts} | ${hist} |`;
+      t += `\n| ${pt.id} ${esc(pt.title)} | ${ts.status} | ${ts.attempts.length} of ${ts.max_attempts} | ${hist} |`;
     }
     o.push(t);
   }

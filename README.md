@@ -13,10 +13,11 @@ feedback after each demo, and the final merge.
 ## 1. What you need
 
 - **Claude Code**, installed and signed in (`claude --version`)
-- **Node.js 20 or newer** (`node --version`)
+- **Node.js 22 or newer** (`node --version`); tested on 22 and 26
 - **Git 2.38 or newer** (`git --version`)
 - A **Git repository** to work in: an existing project, or an empty repo with one commit
-- Optional: **semgrep**, for automated security scanning, and **Ollama**, for local AI suggestions
+- Optional: **semgrep**, for automated security scanning
+- Optional: an **Anthropic API key**, or **Ollama** on your machine, for the AI helper (see below)
 
 - **Access to this GitHub repository.** It is private, so you must be a collaborator and Git must be
   able to sign in to GitHub. Check with `git ls-remote https://github.com/bunny-the-coder/SDD-automation`:
@@ -126,42 +127,67 @@ Example for an app in a `web/` folder:
 }
 ```
 
-### End-to-end tests and coverage
+### Python and Java projects
 
-Each feature's plan includes an **end-to-end test task**. It drives the real app: the browser UI with
-Playwright when there is a UI, otherwise HTTP or CLI flows. The plan check warns if a feature has
-none. In `config.json` you can:
+When you start, FeatureFlow looks at the project's build files and sets up test commands:
 
-- mark the E2E command with `"is_e2e": true`;
-- add a `coverage` block to a test command, so the gate reads its coverage numbers and can enforce a
-  minimum;
-- set a project-wide `policy`.
+| Project has | Test command |
+|---|---|
+| `package.json` | `npm install`, `npm test`, and `typecheck`, `lint` and `build` if those scripts exist |
+| `pyproject.toml` or `requirements.txt` | `python3 -m pytest -q` (after `pip install -r requirements.txt` if that file exists) |
+| `pom.xml` | `./mvnw -B verify`, or `mvn -B verify` if there is no `mvnw` |
+| `build.gradle` or `build.gradle.kts` | `./gradlew test`, or `gradle test` if there is no `gradlew` |
+
+Claude adjusts these with you, for example if the code lives in a subfolder.
+
+### Coverage
+
+Coverage is measured on the tests your features already have; no extra tests are added. Give the
+test command a `coverage` block and the gate reads the coverage numbers. You can also set a
+project-wide minimum:
 
 ```json
-"policy": { "require_e2e": true, "min_line_coverage": 80 },
+"policy": { "min_line_coverage": 80 },
 "quality_profiles": {
   "default": [
-    { "name": "unit", "argv": ["node", "--test", "--experimental-test-coverage"], "is_test": true,
-      "coverage": { "source": "stdout", "min_lines": 80 } },
-    { "name": "e2e", "argv": ["npx", "playwright", "test"], "is_e2e": true }
+    { "name": "tests", "argv": ["node", "--test", "--experimental-test-coverage"], "is_test": true,
+      "coverage": { "source": "stdout" } }
   ]
 }
 ```
 
-Coverage can be read from three sources:
+| Language | Test command with coverage | `source` |
+|---|---|---|
+| JavaScript / TypeScript | `node --test --experimental-test-coverage`, `vitest run --coverage`, `jest --coverage` | `stdout` (or `istanbul-summary`, `lcov`) |
+| Python | `python3 -m pytest --cov=<package> --cov-report=term --cov-report=xml` (needs `pytest-cov`) | `stdout` or `cobertura` |
+| Java | Maven or Gradle with the JaCoCo plugin | `jacoco` |
 
-| `source` | Reads |
-|---|---|
-| `stdout` | The summary table printed by `node --test --experimental-test-coverage`, Jest, Vitest or c8 |
-| `istanbul-summary` | `coverage/coverage-summary.json`, written by Jest or Vitest with the `json-summary` reporter |
-| `lcov` | `coverage/lcov.info` |
+If coverage is below the minimum, the gate fails and the feature can't be approved. The numbers
+appear in `status.md`, in the feature report and in the live status (`/mcp__featureflow__sdd_status`).
 
-If E2E tests are required and none ran, or coverage is below the minimum, the gate fails and the
-feature cannot be approved. Results appear in `status.md`, in the feature report, and in the live
-status (`/mcp__featureflow__sdd_status`).
+Commands run without a shell, with timeouts. The first word must be an allowed tool:
+- **JavaScript/TypeScript:** `npm`, `npx`, `node`, `pnpm`, `yarn`, `bun`, `tsc`, `vitest`, `jest`
+- **Python:** `python3`, `python`, `pytest`, `uv`, `poetry`, `pip`, `pip3`, `coverage`, `tox`
+- **Java:** `mvn`, `./mvnw`, `gradle`, `./gradlew`, `java`, `javac`
+- **Other:** `go`, `cargo`, `make`, `dotnet`
 
-Commands run without a shell, with timeouts. The first word must be one of `npm`, `npx`, `node`,
-`pnpm`, `yarn`, `tsc`, `vitest`, `jest`, `pytest`, `python3`, `go`, `cargo` or `make`.
+### Optional AI helper
+
+During setup, Claude asks whether you want the optional AI helper, which suggests how to classify
+your feedback. Your choices are `none` (the default), `anthropic`, or `ollama` (a model on your own
+machine). FeatureFlow then creates **`.featureflow/ai.env`** for your credentials:
+
+- **You fill it in yourself, in your editor.** Never paste a key into the chat.
+- **Claude Code can't open it.** FeatureFlow adds deny rules for this file to
+  `.claude/settings.local.json`. These block Claude Code's file tools, but not shell commands such as
+  `cat`, so don't approve a shell command that reads it.
+- **It stays private.** It's readable only by you (mode 600) and excluded from Git.
+- **FeatureFlow re-reads it on every AI call,** so edits apply without a restart. Its output only
+  ever says whether a value is set, never the value.
+- **If your environment already provides `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` and
+  `ANTHROPIC_BASE_URL`** (as a Codespace can), leave the credential lines empty.
+
+The AI's answer is only a suggestion. It never approves, schedules or merges anything.
 
 ## 5. Where to see everything
 
@@ -169,7 +195,7 @@ FeatureFlow writes readable files into your project's `.featureflow/` folder:
 
 | File | What's in it |
 |---|---|
-| `status.md` | **Live view, updated after every change:** what is running now, each task's attempts ("loops") with outcomes and retry reasons, per-feature counts of retries, feedback rounds, quality runs, security reviews and approval requests, latest E2E and coverage results, anything that needs you, and recent activity |
+| `status.md` | **Live view, updated after every change:** what is running now, each task's attempts ("loops") with outcomes and retry reasons, per-feature counts of retries, feedback rounds, quality runs, security reviews and approval requests, latest coverage results, anything that needs you, and recent activity |
 | `plan.md` | The full plan: features, task tables with status, which agent worked on each, attempts |
 | `feedback.md` | Every piece of feedback you gave and what was decided |
 | `reports/F01-report.md` | One per feature: tasks, test results, security findings, approval, merge commit |

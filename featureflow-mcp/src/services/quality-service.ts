@@ -12,7 +12,6 @@ export interface QualityOutcome {
   skipped: { name: string; reason: string }[];
   test_commands_run: number;
   coverage?: CoverageResult;
-  e2e: { ran: number; passed: boolean };
   policy_failures: string[];
 }
 
@@ -41,7 +40,6 @@ export async function runQualityProfile(config: FeatureflowConfig, profile: stri
   let passed = true;
   let testsRun = 0;
   let coverage: CoverageResult | undefined;
-  const e2e = { ran: 0, passed: true };
   for (const c of cmds) {
     const cwd = path.resolve(workspace, c.cwd);
     if (!cwd.startsWith(path.resolve(workspace))) throw new FeatureflowError("path_outside_root", `cwd escapes workspace: ${c.cwd}`);
@@ -55,11 +53,7 @@ export async function runQualityProfile(config: FeatureflowConfig, profile: stri
     }
     const r = await runCommand(c.argv, { cwd, timeoutMs: c.timeout_ms });
     let ok = r.exit_code === 0 && !r.timed_out;
-    if (c.is_test || c.is_e2e) testsRun++;
-    if (c.is_e2e) {
-      e2e.ran++;
-      if (!ok) e2e.passed = false;
-    }
+    if (c.is_test) testsRun++;
     const cov = c.coverage ? evaluateCoverage(c, r.stdout + "\n" + r.stderr, cwd, config.policy.min_line_coverage) : undefined;
     if (cov) {
       coverage ??= cov;
@@ -67,7 +61,6 @@ export async function runQualityProfile(config: FeatureflowConfig, profile: stri
     }
     results.push({
       name: c.name,
-      kind: c.is_e2e ? "e2e" : c.is_test ? "test" : "other",
       coverage: cov,
       argv: c.argv,
       cwd: path.relative(workspace, cwd) || ".",
@@ -81,13 +74,11 @@ export async function runQualityProfile(config: FeatureflowConfig, profile: stri
   }
   const policy_failures: string[] = [];
   if (testsRun === 0) policy_failures.push("no test command ran");
-  if (config.policy.require_e2e && e2e.ran === 0) policy_failures.push("policy requires end-to-end tests, but no is_e2e command ran");
-  if (config.policy.require_e2e && e2e.ran > 0 && !e2e.passed) policy_failures.push("end-to-end tests failed");
   if (config.policy.min_line_coverage !== undefined) {
     if (!coverage) policy_failures.push(`policy requires >= ${config.policy.min_line_coverage}% line coverage, but no command reports coverage`);
     else if (coverage.lines === undefined || coverage.lines < config.policy.min_line_coverage)
       policy_failures.push(`line coverage ${coverage.lines ?? "n/a"}% is below the policy minimum ${config.policy.min_line_coverage}%`);
   }
   if (policy_failures.length) passed = false;
-  return { passed, results, skipped, test_commands_run: testsRun, coverage, e2e, policy_failures };
+  return { passed, results, skipped, test_commands_run: testsRun, coverage, policy_failures };
 }

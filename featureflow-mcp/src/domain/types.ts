@@ -31,8 +31,6 @@ export const PlanTaskSchema = z.object({
   file_scope: z.array(z.string()).default([]),
   test_instructions: z.string().default(""),
   expected_output: z.string().default(""),
-  /** e2e = end-to-end test task (user-level flows through the real UI/API). */
-  kind: z.enum(["implementation", "e2e", "test", "docs", "infra", "remediation"]).default("implementation"),
   max_attempts: z.number().int().min(1).max(10).optional(),
 });
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
@@ -194,7 +192,6 @@ export interface CoverageResult {
 
 export interface QualityCommandResult {
   name: string;
-  kind?: "test" | "e2e" | "other";
   coverage?: CoverageResult;
   argv: string[];
   cwd: string;
@@ -213,7 +210,6 @@ export interface QualityRun {
   passed: boolean;
   results: QualityCommandResult[];
   coverage?: CoverageResult;
-  e2e?: { ran: number; passed: boolean };
   policy_failures?: string[];
 }
 

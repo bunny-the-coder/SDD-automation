@@ -19,11 +19,11 @@ enforces the rules. It never spawns agents, runs arbitrary shell commands, or pu
 
 | | Version | Notes |
 |---|---|---|
-| Node.js | ≥ 20 | |
+| Node.js | ≥ 22 | tested on 22 and 26 |
 | Git | ≥ 2.38 | needs `git merge-tree --write-tree` |
 | Claude Code | recent | the MCP client |
 | semgrep | optional | used by the security review if installed; registry rules need network access |
-| Ollama | optional | local AI suggestions; see [Optional: local AI](#9-optional-local-ai-ollama) |
+| Anthropic API or Ollama | optional | AI suggestions; see [Optional: AI helper](#9-optional-ai-helper) |
 
 ## 2. Install and build (only to develop FeatureFlow)
 
@@ -172,12 +172,23 @@ The repository's `CLAUDE.md` gives Claude these rules and a prompt template for 
 
 `sdd_init_project` writes `.featureflow/config.json`. Quality gates run **only** the commands listed
 there, as argument arrays with no shell, each with a timeout. The first word of each command must be
-in the allowlist: `npm`, `npx`, `node`, `pnpm`, `yarn`, `tsc`, `vitest`, `jest`, `pytest`, `python3`,
-`go`, `cargo`, `make`.
+in the allowlist:
 
-The default profile runs `npm install`, `npm test`, then `typecheck`, `lint` and `build` if those
-scripts exist, all at the repository root. If your project lives in a subfolder or uses other tools,
-edit the profile:
+- **JavaScript/TypeScript:** `npm`, `npx`, `node`, `pnpm`, `yarn`, `bun`, `tsc`, `vitest`, `jest`
+- **Python:** `python3`, `python`, `pytest`, `uv`, `poetry`, `pip`, `pip3`, `coverage`, `tox`
+- **Java:** `mvn`, `./mvnw`, `gradle`, `./gradlew`, `java`, `javac`
+- **Other:** `go`, `cargo`, `make`, `dotnet`
+
+The default profile is detected from the build files, and each command only runs if its file exists:
+
+| File | Commands |
+|---|---|
+| `package.json` | `npm install`, `npm test`, then `typecheck`, `lint` and `build` if those scripts exist |
+| `pyproject.toml` or `requirements.txt` | `python3 -m pip install -r requirements.txt` (if that file exists), then `python3 -m pytest -q` |
+| `pom.xml` | `./mvnw -B verify`, or `mvn` if there is no wrapper |
+| `build.gradle` or `build.gradle.kts` | `./gradlew test`, or `gradle` if there is no wrapper |
+
+If your project lives in a subfolder or uses other tools, edit the profile:
 
 ```json
 {
@@ -209,20 +220,21 @@ Each command in a profile accepts these fields:
 | `when_file_exists` | Skip the command if this file is missing |
 | `timeout_ms` | Per-command timeout |
 
-Two more command fields cover E2E tests and coverage:
+**Coverage.** Add a `coverage` block to a test command:
+`{ "source": ..., "file"?: "...", "min_lines"?: 80, "min_branches"?: 70 }`. The gate reads the
+coverage that command produces and fails if it's below a minimum. `file` overrides the default report
+path.
 
-| Field | Meaning |
-|---|---|
-| `is_e2e` | This is an end-to-end test command. It also counts as a test |
-| `coverage` | `{ "source": "stdout" \| "istanbul-summary" \| "lcov", "file"?: "...", "min_lines"?: 80, "min_branches"?: 70 }`. The gate reads this command's coverage and fails if it is below a minimum. `stdout` parses the summary row printed by `node --test --experimental-test-coverage`, Jest, Vitest or c8 |
+| `source` | Reads | Typical command |
+|---|---|---|
+| `stdout` | The summary row in the command output: `All files` (Node, Jest, Vitest, c8) or `TOTAL` (pytest-cov, coverage.py) | `node --test --experimental-test-coverage`; `python3 -m pytest --cov=pkg --cov-report=term` |
+| `istanbul-summary` | `coverage/coverage-summary.json` | Jest or Vitest with the `json-summary` reporter |
+| `lcov` | `coverage/lcov.info` | most JavaScript tools; `coverage lcov` |
+| `cobertura` | `coverage.xml` | `pytest --cov-report=xml`, `coverage xml`, JVM Cobertura plugins |
+| `jacoco` | `target/site/jacoco/jacoco.xml` (Maven) or `build/reports/jacoco/test/jacocoTestReport.xml` (Gradle) | Maven or Gradle with the JaCoCo plugin |
 
-The project-wide `policy` (top level of `config.json`) has two settings:
-
-- `require_e2e: true` fails the gate unless an `is_e2e` command ran and passed.
-- `min_line_coverage: 80` fails the gate unless the measured line coverage is at least 80%.
-
-Plan tasks take a `kind`: `implementation` (the default), `e2e`, `test`, `docs`, `infra` or
-`remediation`. The plan check warns about any feature with no `e2e` task.
+At the top level of `config.json`, `"policy": { "min_line_coverage": 80 }` fails the gate unless the
+measured line coverage is at least 80%. If no command reports coverage, the gate fails too.
 
 To run a non-default profile, ask Claude to run the gates with `profile: "<name>"`.
 
@@ -259,7 +271,7 @@ To run a non-default profile, ask Claude to run the gates with `profile: "<name>
 
 | File | Purpose |
 |---|---|
-| `status.md` | Live view, regenerated after every change: running tasks with agent, attempt and action; loops per task (each attempt's outcome and retry reason); loops per feature (attempts, retries, feedback rounds, quality runs, security reviews, approval requests); latest E2E and coverage; attention items; recent events |
+| `status.md` | Live view, regenerated after every change: running tasks with agent, attempt and action; loops per task (each attempt's outcome and retry reason); loops per feature (attempts, retries, feedback rounds, quality runs, security reviews, approval requests); latest coverage; attention items; recent events |
 | `plan.json` | Structured plan; the source of truth |
 | `plan.md` | Readable plan: features, task tables with status, agent and attempt, feedback, merges. Regenerated after every change |
 | `feedback.md` / `feedback.json` | Append-only feedback and decision log |
@@ -319,21 +331,49 @@ very long command lines. A minimal `sdd_save_plan` argument file looks like this
 Feature IDs look like `F01`, and task IDs like `F01-T01`. A task may depend only on tasks in the same
 feature; express dependencies between features with `depends_on_features`.
 
-## 9. Optional: local AI (Ollama)
+## 9. Optional: AI helper
+
+During setup, Claude asks which AI provider you want: `none` (the default), `anthropic`, or `ollama`.
+It then calls `ai_setup_provider`, which:
+
+- creates `.featureflow/ai.env` from a template, with mode 600 (readable only by you);
+- adds the file to `.git/info/exclude`, so Git ignores it;
+- adds deny rules to `.claude/settings.local.json` that stop Claude Code's `Read` and `Edit` tools
+  from opening the file.
+
+**You** open `ai.env` in your editor and fill in the credentials:
 
 ```bash
-export AI_PROVIDER=ollama
-export OLLAMA_MODEL=<an installed model, e.g. llama3-groq-tool-use:8b>
-# optional: OLLAMA_BASE_URL (default http://localhost:11434), OLLAMA_TIMEOUT_MS (default 60000)
-claude
+AI_PROVIDER=anthropic
+AI_MODEL=claude-opus-5-5            # the default; any model id works
+ANTHROPIC_API_KEY=                  # or ANTHROPIC_AUTH_TOKEN=
+ANTHROPIC_BASE_URL=                 # optional gateway
 ```
 
-- `ai_get_provider_status` reports whether the endpoint is reachable and whether the model is installed.
+How settings are resolved:
+
+- Values in `ai.env` override environment variables.
+- If the credentials are already in the environment (`ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN`
+  and `ANTHROPIC_BASE_URL`), leave those lines empty. The Anthropic SDK picks them up.
+- For Ollama, set `AI_PROVIDER=ollama`, `AI_MODEL` and `OLLAMA_BASE_URL` (default
+  `http://localhost:11434`).
+- `AI_TIMEOUT_MS` defaults to 60000.
+- The file is re-read on every call, so edits apply without a restart.
+
+What the tools do:
+
+- `ai_get_provider_status` checks the credentials and the model. For Anthropic this is a model
+  lookup, which costs nothing. It reports where each setting came from, by name only, never the value.
 - `ai_classify_feedback` suggests a classification for your feedback: `change_request`, `bug`,
-  `clarification`, `accepted` or `deferred`.
+  `clarification`, `accepted` or `deferred`. For Anthropic it uses structured outputs at low effort.
+
+**Limits:**
+- The deny rules stop Claude Code's file tools. They don't stop a shell command such as `cat`, so
+  never approve one that reads `ai.env`.
+- Claude Code loads new deny rules when it starts, so restart it after setup.
 
 The model's output is validated against a schema and is only a suggestion. It never changes state,
-approves anything or affects a merge. With `AI_PROVIDER` unset, everything else works unchanged.
+approves anything or affects a merge. With `AI_PROVIDER=none`, everything else works unchanged.
 
 ## 10. Tool reference
 

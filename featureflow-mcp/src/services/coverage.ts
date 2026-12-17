@@ -48,7 +48,38 @@ export function parseCoverageTable(output: string): CoverageNumbers | undefined 
       return Object.values(r).some((v) => v !== undefined) ? r : undefined;
     }
   }
+  // pytest-cov / coverage.py report: "TOTAL   120   10   92%" (the last percentage is the total).
+  for (const line of lines.slice().reverse()) {
+    const m = /^TOTAL\s+.*?(\d+(?:\.\d+)?)%\s*$/.exec(line.trim());
+    if (m) return { lines: Number(m[1]) };
+  }
   return undefined;
+}
+
+/** Cobertura XML (coverage.py, pytest-cov --cov-report=xml, JVM plugins): root line-rate / branch-rate (0..1). */
+export function parseCobertura(xml: string): CoverageNumbers | undefined {
+  const root = /<coverage\b[^>]*>/.exec(xml)?.[0];
+  if (!root) return undefined;
+  const attr = (n: string) => {
+    const v = new RegExp(`\\b${n}="([0-9.]+)"`).exec(root)?.[1];
+    return v === undefined ? undefined : Math.round(Number(v) * 10000) / 100;
+  };
+  const r = { lines: attr("line-rate"), branches: attr("branch-rate") };
+  return r.lines === undefined ? undefined : r;
+}
+
+/** JaCoCo XML: the report-level <counter> elements (direct children of <report>, after all packages). */
+export function parseJacoco(xml: string): CoverageNumbers | undefined {
+  if (!/<report\b/.test(xml)) return undefined;
+  const tail = xml.slice(xml.lastIndexOf("</package>") + 1);
+  const counters = new Map<string, number>();
+  for (const m of tail.matchAll(/<counter\s+type="([A-Z]+)"\s+missed="(\d+)"\s+covered="(\d+)"\s*\/>/g)) {
+    const missed = Number(m[2]);
+    const covered = Number(m[3]);
+    if (missed + covered > 0) counters.set(m[1], Math.round((covered / (missed + covered)) * 10000) / 100);
+  }
+  if (!counters.size) return undefined;
+  return { lines: counters.get("LINE"), branches: counters.get("BRANCH"), functions: counters.get("METHOD"), statements: counters.get("INSTRUCTION") };
 }
 
 /** coverage-summary.json from istanbul's json-summary reporter. */
@@ -78,11 +109,21 @@ export function parseLcov(text: string): CoverageNumbers | undefined {
   return { lines: pct(tot.LH, tot.LF), branches: pct(tot.BRH, tot.BRF), functions: pct(tot.FNH, tot.FNF) };
 }
 
-export function readCoverage(source: "stdout" | "istanbul-summary" | "lcov", stdout: string, cwd: string, file?: string): CoverageNumbers | undefined {
+const DEFAULT_FILES: Record<string, string[]> = {
+  "istanbul-summary": ["coverage/coverage-summary.json"],
+  lcov: ["coverage/lcov.info"],
+  cobertura: ["coverage.xml", "target/site/cobertura/coverage.xml", "build/reports/cobertura/coverage.xml"],
+  jacoco: ["target/site/jacoco/jacoco.xml", "build/reports/jacoco/test/jacocoTestReport.xml"],
+};
+
+export function readCoverage(source: "stdout" | "istanbul-summary" | "lcov" | "cobertura" | "jacoco", stdout: string, cwd: string, file?: string): CoverageNumbers | undefined {
   if (source === "stdout") return parseCoverageTable(stdout);
-  const rel = file ?? (source === "lcov" ? "coverage/lcov.info" : "coverage/coverage-summary.json");
+  const rel = file ?? DEFAULT_FILES[source].find((f) => existsSync(path.resolve(cwd, f))) ?? DEFAULT_FILES[source][0];
   const abs = path.resolve(cwd, rel);
   if (!abs.startsWith(path.resolve(cwd)) || !existsSync(abs)) return undefined;
   const text = readFileSync(abs, "utf8");
-  return source === "lcov" ? parseLcov(text) : parseIstanbulSummary(text);
+  if (source === "lcov") return parseLcov(text);
+  if (source === "cobertura") return parseCobertura(text);
+  if (source === "jacoco") return parseJacoco(text);
+  return parseIstanbulSummary(text);
 }
