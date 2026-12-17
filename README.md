@@ -5,14 +5,17 @@ server-enforced rules. Claude writes the plan and the tasks. The server checks d
 evidence, and quality and security gates, and merges a feature into `develop` only after you approve
 its exact commit.
 
-## Quick start
+## Quick start: add it to any repository
 
 ```bash
-cd featureflow-mcp && npm install && npm run build && cd ..
-claude            # start Claude Code here, then approve the "featureflow" MCP server when prompted
+# for you, in every repository:
+claude mcp add featureflow --scope user -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
+
+# or for a team, in one repository (writes a .mcp.json to commit; teammates approve it via /mcp):
+claude mcp add featureflow --scope project -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
 ```
 
-Then tell Claude something like:
+Then start `claude` in the repository and tell it something like:
 
 > Use FeatureFlow. Problem: *<your problem statement>*. Create the plan, show it to me, and after I
 > approve it, brief me on the first feature.

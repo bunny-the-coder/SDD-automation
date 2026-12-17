@@ -25,7 +25,9 @@ enforces the rules. It never spawns agents, runs arbitrary shell commands, or pu
 | semgrep | optional | used by the security review if installed; registry rules need network access |
 | Ollama | optional | local AI suggestions; see [Optional: local AI](#9-optional-local-ai-ollama) |
 
-## 2. Install and build
+## 2. Install and build (only to develop FeatureFlow)
+
+You don't need this to *use* FeatureFlow (see section 3). It's only for changing the code.
 
 ```bash
 cd featureflow-mcp
@@ -34,41 +36,68 @@ npm run build      # compiles to dist/; dist/ is not committed, so build after e
 npm test           # optional: unit, end-to-end workflow and MCP stdio tests
 ```
 
-## 3. Connect it to Claude Code
+## 3. Add it to Claude Code (any repository)
 
-The repository root contains `.mcp.json`, which registers the server for Claude Code:
+FeatureFlow installs straight from GitHub. Nothing needs to be cloned or built: `npx` fetches it,
+compiles it and caches it. The server always manages **the Git repository you start `claude` in**,
+and keeps its files in that repository's `.featureflow/` folder.
+
+### Option A: for yourself, in every repository
+
+```bash
+claude mcp add featureflow --scope user -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation
+```
+
+### Option B: for a whole team, in one repository
+
+Commit this `.mcp.json` to the repository's root. Everyone who clones it gets the server. They type
+`/mcp` (or start `claude`) and approve **featureflow** once.
 
 ```json
 {
   "mcpServers": {
     "featureflow": {
       "type": "stdio",
-      "command": "node",
-      "args": ["featureflow-mcp/dist/src/index.js"]
+      "command": "npx",
+      "args": ["-y", "--allow-git=root", "github:bunny-the-coder/SDD-automation"]
     }
   }
 }
 ```
 
-1. Start Claude Code **from the repository root**: `claude`
-2. Approve the **featureflow** project server when prompted. Until you approve it, `claude mcp list`
-   shows `⏸ Pending approval`.
-3. Check the connection: `claude mcp list` should show `featureflow … ✔ Connected`. You can also ask
-   Claude to "call sdd_health".
+The same entry can be added from the CLI. This writes `.mcp.json` for you:
+`claude mcp add featureflow --scope project -- npx -y --allow-git=root github:bunny-the-coder/SDD-automation`
 
-**Using it in another repository:** copy `.mcp.json` into that repository with an absolute path to
-`dist/src/index.js`, or register the server once for your user:
+### Check that it works
 
-```bash
-claude mcp add featureflow --scope user -- node /abs/path/featureflow-mcp/dist/src/index.js
-```
+Run `claude mcp list`, which should show `featureflow … ✔ Connected`. Inside Claude Code, `/mcp`
+shows the server and its tools. You can also ask Claude to "call sdd_health": its `repo_root` should
+be the current repository.
 
-The server manages the Git repository that contains its working directory. Set
-`FEATUREFLOW_PROJECT_ROOT` to point it somewhere else. It also works when started from inside a
-worktree: it always uses the main checkout's `.featureflow/` folder.
+### Notes
 
-> Running `npm start` in a terminal does not open anything. This is a stdio server: it prints one
-> "ready" line and waits for an MCP client. Press Ctrl+C to stop it.
+- **Why `--allow-git=root`:** npm 12 refuses packages fetched from Git unless you opt in. This flag
+  allows only the FeatureFlow package itself. Older npm versions ignore the flag.
+- **Pinning a version:** append a branch, tag or commit SHA, for example
+  `github:bunny-the-coder/SDD-automation#v0.1.0`. Without one you get the default branch (`main`).
+- **Updating:** npx caches the package. To pick up a newer `main`, pin a new tag or SHA, or clear the
+  cache with `npm cache clean --force`.
+- **First start is slow:** the first start takes a few seconds while npm downloads dependencies and
+  compiles TypeScript. Later starts use the cache.
+- **First run in a repository:** have Claude call `sdd_init_project` with
+  `create_base_branch_from: "main"`, then set your real test command in `.featureflow/config.json`
+  (see section 5).
+- **Workflow rules:** copy `CLAUDE.md` from this repository into yours, or merge it into your own, so
+  Claude follows the workflow rules there.
+
+### Working on FeatureFlow itself (this repository)
+
+This repository's own `.mcp.json` runs the local build (`node featureflow-mcp/dist/src/index.js`) so
+changes can be tested before pushing. Run `npm install && npm run build` in `featureflow-mcp/` first,
+then start `claude` here and approve the server.
+
+> Running the server by hand (`npm start` or `node dist/src/index.js`) does not open anything. It is a
+> stdio server: it prints one "ready" line and waits for an MCP client. Press Ctrl+C to stop it.
 
 ## 4. How to use it (the workflow)
 
@@ -287,7 +316,9 @@ includes the reasons a task is still waiting.
 
 | Symptom | Fix |
 |---|---|
-| `claude mcp list` shows `Pending approval` | Start `claude` in the repository root and approve **featureflow** |
+| `claude mcp list` shows `Pending approval` | Start `claude` in the repository root (or type `/mcp`) and approve **featureflow** |
+| `EALLOWGIT` / "Fetching packages of type git have been disabled" | Add `--allow-git=root` to the npx arguments (npm 12+) |
+| `featureflow-mcp: command not found` after npx | Clear the stale cache (`npm cache clean --force`) and retry |
 | `Failed to connect` / `Cannot find module …/dist/src/index.js` | Run `npm install && npm run build` in `featureflow-mcp/` |
 | `npm start` "hangs" | This is expected for a stdio server; use it through Claude Code or `ff-call` |
 | `not_initialised` | Call `sdd_init_project` first |
