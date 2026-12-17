@@ -1,0 +1,2 @@
+# Used by npm pack instead of .gitignore, so the built dist/ is shipped on install.
+node_modules/
